@@ -2,11 +2,15 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/audunru/lazybao/internal/buildinfo"
+	"github.com/audunru/lazybao/internal/ui"
 )
 
 func TestVersionFlag(t *testing.T) {
@@ -106,5 +110,46 @@ func TestStdoutNotAFile(t *testing.T) {
 	}
 	if errOut.String() != notATerminal {
 		t.Errorf("stderr = %q, want %q", errOut.String(), notATerminal)
+	}
+}
+
+type panicOnKey struct{}
+
+func (panicOnKey) Init() tea.Cmd                       { return nil }
+func (panicOnKey) Update(tea.Msg) (tea.Model, tea.Cmd) { panic("SECRET-VALUE-123") }
+func (panicOnKey) View() tea.View                      { return tea.NewView("") }
+
+func TestExitCodeAfterCrash(t *testing.T) {
+	final, _ := ui.Safe(panicOnKey{}).Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	var errOut bytes.Buffer
+	if code := exitCode(final, nil, &errOut); code != 70 {
+		t.Fatalf("exit code = %d, want 70", code)
+	}
+	const head = "lazybao: internal error; please report it with the stack trace below\n"
+	if !strings.HasPrefix(errOut.String(), head) {
+		t.Errorf("stderr = %q, want prefix %q", errOut.String(), head)
+	}
+	if !bytes.Contains(errOut.Bytes(), ui.CrashStack(final)) {
+		t.Error("stderr does not contain the crash stack")
+	}
+	if strings.Contains(errOut.String(), "SECRET-VALUE-123") {
+		t.Error("stderr contains the panic value")
+	}
+}
+
+func TestExitCodeAfterRunError(t *testing.T) {
+	var errOut bytes.Buffer
+	if code := exitCode(ui.New(), errors.New("SECRET-VALUE-123"), &errOut); code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	if errOut.String() != "lazybao: the terminal UI failed\n" {
+		t.Errorf("stderr = %q", errOut.String())
+	}
+}
+
+func TestExitCodeAfterQuit(t *testing.T) {
+	var errOut bytes.Buffer
+	if code := exitCode(ui.Safe(ui.New()), nil, &errOut); code != 0 || errOut.Len() != 0 {
+		t.Fatalf("exit code = %d, stderr = %q, want 0 and empty", code, errOut.String())
 	}
 }

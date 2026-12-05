@@ -38,11 +38,29 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stdout, buildinfo.String())
 		return 0
 	}
+	if err := disableCoreDumps(); err != nil {
+		_, _ = fmt.Fprintf(stderr, "lazybao: cannot disable core dumps: %v\n", err)
+	}
 	if !fileIsTerminal(stdin) || !fileIsTerminal(stdout) {
 		_, _ = fmt.Fprintln(stderr, "lazybao: needs an interactive terminal")
 		return 1
 	}
-	if _, err := tea.NewProgram(ui.New(), tea.WithInput(stdin), tea.WithOutput(stdout)).Run(); err != nil {
+	// Bubble Tea's own panic catching prints the panic value, which can hold a secret. ui.Safe
+	// recovers every panic in the model and its commands instead.
+	final, err := tea.NewProgram(ui.Safe(ui.New()),
+		tea.WithInput(stdin), tea.WithOutput(stdout), tea.WithoutCatchPanics()).Run()
+	return exitCode(final, err, stderr)
+}
+
+// exitCode reports how the program ended. It never prints err or a panic value: they can hold a
+// secret.
+func exitCode(final tea.Model, err error, stderr io.Writer) int {
+	if ui.Crashed(final) {
+		_, _ = fmt.Fprintln(stderr, "lazybao: internal error; please report it with the stack trace below")
+		_, _ = stderr.Write(ui.CrashStack(final))
+		return 70
+	}
+	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "lazybao: the terminal UI failed")
 		return 1
 	}
