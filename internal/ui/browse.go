@@ -42,6 +42,10 @@ type browse struct {
 	// true while the input has focus.
 	filter    textinput.Model
 	filtering bool
+	// goTo is the input of g. goErr is the message on its line; typing clears it.
+	goTo  textinput.Model
+	going bool
+	goErr string
 }
 
 // newBrowse makes the browse screen for login gen. With opts.Mounts it makes no request; else the
@@ -51,7 +55,13 @@ func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int) (browse
 	in.Prompt = "/"
 	// As in the token field: no ctrl+v, which reads the clipboard with an external program.
 	in.KeyMap.Paste.SetEnabled(false)
-	b := browse{client: c, ctx: ctx, gen: gen, tree: newTree(opts.Mounts), visible: 1, filter: in}
+	g := textinput.New()
+	g.Prompt = "go to: "
+	g.KeyMap.Paste.SetEnabled(false)
+	st := g.Styles()
+	st.Focused.Prompt, st.Blurred.Prompt = lipgloss.NewStyle(), lipgloss.NewStyle()
+	g.SetStyles(st)
+	b := browse{client: c, ctx: ctx, gen: gen, tree: newTree(opts.Mounts), visible: 1, filter: in, goTo: g}
 	if len(opts.Mounts) > 0 {
 		return b, nil
 	}
@@ -63,17 +73,26 @@ func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int) (browse
 }
 
 // inputActive reports whether an input has focus, so that q is typed and does not quit.
-func (b browse) inputActive() bool { return b.filtering }
+func (b browse) inputActive() bool { return b.filtering || b.going }
 
 // rows gives the visible rows, with the filter applied.
 func (b browse) rows() []row { return b.tree.rows(b.filter.Value()) }
 
-// window is the number of tree rows that fit in the left panel; the filter input takes one line.
-func (b browse) window() int {
-	if b.filtering {
-		return max(b.visible-1, 1)
+// inputLines is the number of lines of the left panel that an input takes: the input line, and
+// the message under the go-to input.
+func (b browse) inputLines() int {
+	switch {
+	case b.going && b.goErr != "":
+		return 2
+	case b.inputActive():
+		return 1
 	}
-	return b.visible
+	return 0
+}
+
+// window is the number of tree rows that fit in the left panel under the input.
+func (b browse) window() int {
+	return max(b.visible-b.inputLines(), 1)
 }
 
 func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
@@ -108,10 +127,16 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 			b.tree.merge(n, msg.keys)
 		})
 	case tea.PasteMsg:
+		if b.going {
+			return b.goInput(msg)
+		}
 		if b.filtering {
 			return b.filterInput(msg)
 		}
 	case tea.KeyPressMsg:
+		if b.going {
+			return b.goKey(msg)
+		}
 		if b.filtering {
 			return b.filterKey(msg)
 		}
@@ -164,6 +189,11 @@ func (b browse) key(key string) (browse, tea.Cmd) {
 	case "/":
 		b.filtering = true
 		return b, b.filter.Focus()
+	case "g":
+		b.going, b.goErr = true, ""
+		b.goTo.SetValue(b.folderOfCursor())
+		b.scroll()
+		return b, b.goTo.Focus()
 	case "esc":
 		if b.filter.Value() != "" {
 			b.keep(b.filter.Reset)
@@ -205,6 +235,82 @@ func (b browse) key(key string) (browse, tea.Cmd) {
 	}
 	b.scroll()
 	return b, nil
+}
+
+// folderOfCursor is the full path of the folder of the cursor row, for the go-to input.
+func (b browse) folderOfCursor() string {
+	rows := b.rows()
+	if b.cursor >= len(rows) {
+		return ""
+	}
+	n := rows[b.cursor].n
+	if n == nil && b.cursor > 0 {
+		n = rows[b.cursor-1].n
+	}
+	if n == nil {
+		return ""
+	}
+	if n.kind == secretKind {
+		n = n.parent
+	}
+	return clean(n.mount + "/" + n.path)
+}
+
+// goKey handles a key while the go-to input has focus. Every key goes to the input, except enter
+// (go to the path) and esc (close).
+func (b browse) goKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
+	switch msg.String() {
+	case "enter":
+		return b.goEnter()
+	case "esc":
+		b.going = false
+		b.goTo.Blur()
+		b.scroll()
+		return b, nil
+	}
+	return b.goInput(msg)
+}
+
+func (b browse) goInput(msg tea.Msg) (browse, tea.Cmd) {
+	var cmd tea.Cmd
+	b.goErr = ""
+	b.goTo, cmd = b.goTo.Update(msg)
+	return b, cmd
+}
+
+// goEnter goes to the typed path. A folder is added with the folders above it, opened and listed
+// when it is not loaded; the folders above are not listed. A secret is added and selected. An
+// error stays on the input line.
+func (b browse) goEnter() (browse, tea.Cmd) {
+	full := clean(b.goTo.Value())
+	mount, path, ok := b.tree.splitPath(full)
+	if !ok {
+		b.goErr = "not a valid path"
+		if b.tree.matchMount(strings.TrimLeft(full, "/")) == "" {
+			b.goErr = "unknown mount"
+		}
+		return b, nil
+	}
+	b.going = false
+	b.goTo.Blur()
+	b.filter.Reset()
+	n := b.tree.ensure(mount, path)
+	for p := n.parent; p != nil; p = p.parent {
+		p.open = true
+	}
+	var cmd tea.Cmd
+	if n.kind != secretKind {
+		n.open = true
+		if n.state == notLoaded || n.state == failed {
+			n.state = loading
+			cmd = b.list(n)
+		}
+	}
+	if i := index(b.rows(), n); i >= 0 {
+		b.cursor = i
+	}
+	b.scroll()
+	return b, cmd
 }
 
 // list starts the LIST of n. The result goes to the node with the same mount and path, also when
@@ -270,11 +376,17 @@ func (b browse) view(width, height int) string {
 	rows := b.rows()
 	var left []string
 	var path, detail string
-	if b.filtering {
+	if b.inputActive() {
 		in := b.filter
-		in.SetWidth(max(leftW-4, 1))
+		if b.going {
+			in = b.goTo
+		}
+		in.SetWidth(max(leftW-5-lipgloss.Width(in.Prompt), 1))
 		left = append(left, in.View())
-		inner--
+		if b.going && b.goErr != "" {
+			left = append(left, b.goErr)
+		}
+		inner -= b.inputLines()
 	}
 	if len(rows) == 0 {
 		note := b.note

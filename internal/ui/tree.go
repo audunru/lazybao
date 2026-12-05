@@ -196,11 +196,7 @@ func (t *tree) ensure(mount, path string) *node {
 // segments and "." or ".." segments.
 func (t *tree) splitPath(full string) (mount, path string, ok bool) {
 	full = strings.TrimLeft(full, "/")
-	for _, m := range t.mounts {
-		if (full == m.name || strings.HasPrefix(full, m.name+"/")) && len(m.name) > len(mount) {
-			mount = m.name
-		}
-	}
+	mount = t.matchMount(full)
 	if mount == "" {
 		return "", "", false
 	}
@@ -216,6 +212,16 @@ func (t *tree) splitPath(full string) (mount, path string, ok bool) {
 		}
 	}
 	return mount, path, true
+}
+
+// matchMount gives the longest known mount that is a prefix of full at a "/" boundary, or "".
+func (t *tree) matchMount(full string) (mount string) {
+	for _, m := range t.mounts {
+		if (full == m.name || strings.HasPrefix(full, m.name+"/")) && len(m.name) > len(mount) {
+			mount = m.name
+		}
+	}
+	return mount
 }
 
 func (t *tree) mount(name string) *node {

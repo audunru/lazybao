@@ -320,3 +320,121 @@ func TestFilterNoListCall(t *testing.T) {
 		t.Errorf("listCalls = %q; want [secret/]", got)
 	}
 }
+
+var (
+	keyG     = tea.KeyPressMsg{Code: 'g', Text: "g"}
+	keyCtrlU = tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl}
+)
+
+// goTo opens the go-to input, clears it and types path.
+func goTo(tm interface{ Send(tea.Msg) }, path string) {
+	tm.Send(keyG)
+	tm.Send(keyCtrlU)
+	typeText(tm, path)
+}
+
+// deniedExcept denies the LIST of every path but those in keys.
+func deniedExcept(keys map[string][]string) func(context.Context, string, string) ([]string, error) {
+	return func(_ context.Context, _, path string) ([]string, error) {
+		if k, ok := keys[path]; ok {
+			return k, nil
+		}
+		return nil, &bao.Error{Kind: bao.Denied, Op: "list the secrets", Status: 403}
+	}
+}
+
+func TestGoToStartsWithFolder(t *testing.T) {
+	_, tm, f, done := openApp(t)
+	tm.Send(keyJ) // db
+	tm.Send(keyG)
+	f.waitFor(t, "go to: secret/app/")
+	tm.Send(keyEsc)
+	done()
+}
+
+func TestGoToFolder(t *testing.T) {
+	c := browseClient([]string{"secret"}, deniedExcept(map[string][]string{"x/app/": {"db"}}))
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "permission denied")
+	goTo(tm, "secret/x/app/")
+	tm.Send(enter)
+	f.waitFor(t, "db")
+	if last := f.current(); !strings.Contains(last, "app/") {
+		t.Errorf("no app/ row:\n%s", last)
+	}
+	finish(t, tm, keyQ)
+	if got := c.listCalls(); !slices.Equal(got, []string{"secret/", "secret/x/app/"}) {
+		t.Errorf("listCalls = %q; want [secret/ secret/x/app/]", got)
+	}
+}
+
+func TestGoToSecret(t *testing.T) {
+	c := browseClient([]string{"secret"}, deniedList)
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	goTo(tm, "secret/a/db")
+	tm.Send(enter)
+	f.waitFor(t, ">       db")
+	f.waitFor(t, "secret/a/db")
+	finish(t, tm, keyQ)
+	if got := c.listCalls(); len(got) != 0 {
+		t.Errorf("listCalls = %q; want none", got)
+	}
+}
+
+func TestGoToUnknownMount(t *testing.T) {
+	_, tm, f, done := openApp(t)
+	goTo(tm, "nope/a")
+	tm.Send(enter)
+	f.waitFor(t, "unknown mount")
+	f.waitFor(t, "go to: nope/a")
+	tm.Send(keyEsc)
+	done()
+}
+
+func TestGoToBadPath(t *testing.T) {
+	for _, p := range []string{"secret/a//b", "secret/../a"} {
+		_, tm, f, done := openApp(t)
+		goTo(tm, p)
+		tm.Send(enter)
+		f.waitFor(t, "not a valid path")
+		tm.Send(keyEsc)
+		f.waitGone(t, "go to:")
+		if last := f.current(); strings.Contains(last, "a/") && !strings.Contains(last, "app/") {
+			t.Errorf("tree changed:\n%s", last)
+		}
+		done()
+	}
+}
+
+func TestGoToTypesQ(t *testing.T) {
+	_, tm, f, done := openApp(t)
+	tm.Send(keyG)
+	tm.Send(keyCtrlU)
+	typeText(tm, "q")
+	f.waitFor(t, "go to: q")
+	tm.Send(keyEsc)
+	f.waitGone(t, "go to:")
+	done()
+}
+
+func TestGoToNarrowThenReopenParent(t *testing.T) {
+	c := browseClient([]string{"secret"}, deniedExcept(map[string][]string{"x/app/": {"db"}}))
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "permission denied")
+	goTo(tm, "secret/x/app/")
+	tm.Send(enter)
+	f.waitFor(t, "db")
+	tm.Send(keyK) // from app/ to x/
+	tm.Send(keyH)
+	f.waitGone(t, "db")
+	tm.Send(enter)
+	waitCalls(t, c, 3)
+	f.waitFor(t, "permission denied")
+	f.waitFor(t, "app/")
+	finish(t, tm, keyQ)
+}
