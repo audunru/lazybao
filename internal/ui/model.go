@@ -3,6 +3,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -26,16 +27,25 @@ type tickMsg struct{}
 // tickEvery is how often the expiry text is refreshed.
 const tickEvery = 30 * time.Second
 
+// minTick is the shortest wait between two ticks, so that the checks at expiry do not flood the
+// server.
+const minTick = 250 * time.Millisecond
+
 // tick waits tickEvery, or less when the token expires before that.
 func tick(expiresAt time.Time) tea.Cmd {
-	d := min(tickEvery, max(time.Until(expiresAt), time.Millisecond))
+	return tickIn(min(tickEvery, max(time.Until(expiresAt), minTick)))
+}
+
+func tickIn(d time.Duration) tea.Cmd {
 	return tea.Tick(d, func(time.Time) tea.Msg { return tickMsg{} })
 }
 
-// lookupMsg is the result of LookupSelf.
+// lookupMsg is the result of LookupSelf. recheck is true for the check when the time of the token
+// is up.
 type lookupMsg struct {
-	info bao.TokenInfo
-	err  error
+	info    bao.TokenInfo
+	err     error
+	recheck bool
 }
 
 type model struct {
@@ -77,16 +87,22 @@ func (m model) Init() tea.Cmd {
 }
 
 func (m model) lookup() tea.Cmd {
-	c, ctx := m.client, m.ctx
+	c, ctx, recheck := m.client, m.ctx, m.state == ready
 	return func() tea.Msg {
 		info, err := c.LookupSelf(ctx)
-		return lookupMsg{info: info, err: err}
+		return lookupMsg{info: info, err: err, recheck: recheck}
 	}
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case lookupMsg:
+		var be *bao.Error
+		if msg.err != nil && msg.recheck && (!errors.As(msg.err, &be) || be.Kind != bao.Denied) {
+			// During the check at expiry, only Denied means that the token is dead. After another
+			// error (a network or server failure), try again later.
+			return m, tickIn(tickEvery)
+		}
 		if msg.err != nil {
 			m.state, m.errMsg = login, errorMessage(msg.err, m.client.Address())
 			return m, nil

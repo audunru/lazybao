@@ -81,13 +81,27 @@ func TestLookupSelfOK(t *testing.T) {
 
 func TestLookupSelfRootNoExpiry(t *testing.T) {
 	srv := server(t, reply(200, "application/json",
-		`{"data":{"display_name":"root","policies":["root"],"ttl":0}}`), false)
+		`{"data":{"display_name":"root","policies":["root"],"ttl":0,"expire_time":null}}`), false)
 	info, err := lookup(t, srv.URL, tok)
 	if err != nil {
 		t.Fatalf("LookupSelf: %v", err)
 	}
 	if !info.NoExpiry || info.TTL != 0 {
 		t.Errorf("TokenInfo = %+v; want NoExpiry and TTL 0", info)
+	}
+}
+
+func TestLookupSelfLastSecondHasExpiry(t *testing.T) {
+	// In its last second, a token has ttl 0 but still an expire_time: it is not a token with no
+	// expiry.
+	srv := server(t, reply(200, "application/json",
+		`{"data":{"display_name":"t","policies":["default"],"ttl":0,"expire_time":"2026-12-05T21:00:00Z"}}`), false)
+	info, err := lookup(t, srv.URL, tok)
+	if err != nil {
+		t.Fatalf("LookupSelf: %v", err)
+	}
+	if info.NoExpiry || info.TTL != 0 {
+		t.Errorf("TokenInfo = %+v; want an expiry and TTL 0", info)
 	}
 }
 

@@ -25,7 +25,7 @@ type Client interface {
 type TokenInfo struct {
 	DisplayName string
 	Policies    []string
-	TTL         time.Duration // 0 when NoExpiry
+	TTL         time.Duration // 0 when NoExpiry, or in the last second of the token
 	NoExpiry    bool
 }
 
@@ -104,5 +104,8 @@ func (c *client) LookupSelf(ctx context.Context) (TokenInfo, error) {
 		return TokenInfo{}, &Error{Kind: Other, Op: op}
 	}
 	name, _ := s.Data["display_name"].(string)
-	return TokenInfo{DisplayName: name, Policies: policies, TTL: ttl, NoExpiry: ttl == 0}, nil
+	// A token with no expiry has ttl 0 and expire_time null. A token in its last second also has
+	// ttl 0, but it still has an expire_time.
+	noExpiry := ttl == 0 && s.Data["expire_time"] == nil
+	return TokenInfo{DisplayName: name, Policies: policies, TTL: ttl, NoExpiry: noExpiry}, nil
 }

@@ -215,3 +215,26 @@ func TestRenewedTokenStaysLoggedIn(t *testing.T) {
 		t.Error("a renewed token was sent to the login screen")
 	}
 }
+
+func unreachableLookup(context.Context, string) (bao.TokenInfo, error) {
+	return bao.TokenInfo{}, &bao.Error{Kind: bao.Unreachable, Op: "look up the token"}
+}
+
+func TestRecheckNetworkErrorStaysLoggedIn(t *testing.T) {
+	short := bao.TokenInfo{DisplayName: "short", Policies: []string{"default"}, TTL: 100 * time.Millisecond}
+	c := &fakeClient{addr: addr, token: "env", lookup: lookupSeq(okLookup(short), unreachableLookup)}
+	tm, f := start(t, c)
+	f.waitFor(t, "token: short")
+	deadline := time.Now().Add(2 * time.Second)
+	for len(c.lookups()) < 2 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if n := len(c.lookups()); n < 2 {
+		t.Fatalf("LookupSelf called %d times; want the check at expiry", n)
+	}
+	time.Sleep(50 * time.Millisecond) // time for the error to reach the model
+	finish(t, tm, keyQ)               // q quits only in the ready state; on the login screen it is typed
+	if f.anyContains("Token:") {
+		t.Error("a network error during the check sent the user to the login screen")
+	}
+}
