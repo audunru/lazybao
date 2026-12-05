@@ -202,8 +202,15 @@ func (m model) View() tea.View {
 		b.WriteString("enter log in · ctrl+c quit\n")
 	case ready:
 		size := m.browseSize()
+		help := "j/k move · enter open · h close · / filter · g go to path · q quit"
+		switch {
+		case m.browse.going:
+			help = "enter ok · esc cancel · ctrl+c quit"
+		case m.browse.filtering:
+			help = "enter keep · esc clear · ctrl+c quit"
+		}
 		b.WriteString(statusLine(m.info, m.expiresAt, time.Now()) + "\n" + m.browse.view(size.Width, size.Height) +
-			"\nj/k move · enter open · h close · / filter · g go to path · q quit")
+			"\n" + help)
 	}
 	return tea.NewView(b.String())
 }

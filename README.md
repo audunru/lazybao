@@ -45,7 +45,7 @@ than once. lazybao then shows only these mounts and does not list them.
 | `/` | filter the visible rows by name |
 | `g` | go to a path that you type |
 | `esc` | cancel the input, or clear the filter |
-| `q`, `ctrl+c` | quit |
+| `q`, `ctrl+c` | quit. While an input has focus, `q` types a `q`: use `ctrl+c` to quit |
 
 ## License
 
