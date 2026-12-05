@@ -1,0 +1,5 @@
+/dist/
+/lazybao
+node_modules/
+docs/superpowers/
+.superpowers/
