@@ -93,9 +93,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.state, m.info, m.errMsg = ready, msg.info, ""
 		if msg.info.NoExpiry {
+			m.expiresAt = time.Time{}
 			return m, nil
 		}
-		m.expiresAt = time.Now().Add(msg.info.TTL)
+		m.expiresAt = expiresAt(time.Now(), msg.info.TTL)
 		return m, tick(m.expiresAt)
 	case tickMsg:
 		if m.state != ready {
@@ -105,11 +106,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// The new frame shows the time that is left now.
 			return m, tick(m.expiresAt)
 		}
-		// As in the web UI, an expired token sends the user back to the login screen.
-		m.client.SetToken("")
-		m.state, m.info, m.expiresAt = login, bao.TokenInfo{}, time.Time{}
-		m.errMsg = "The token has expired."
-		return m, nil
+		// The time is up. Ask the server again: a renewed token gets a new TTL. A token that has
+		// expired gives an error, and as in the web UI, the user goes back to the login screen.
+		return m, m.lookup()
 	case tea.KeyPressMsg:
 		switch key := msg.String(); {
 		case key == "ctrl+c", key == "q" && m.state != login:

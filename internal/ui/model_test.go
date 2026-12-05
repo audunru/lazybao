@@ -3,6 +3,7 @@ package ui_test
 import (
 	"context"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -176,15 +177,41 @@ func TestStatusLineRemovesControlChars(t *testing.T) {
 	}
 }
 
+// lookupSeq returns the results in order, one for each call, and repeats the last one.
+func lookupSeq(results ...func(context.Context, string) (bao.TokenInfo, error)) func(context.Context, string) (bao.TokenInfo, error) {
+	var mu sync.Mutex
+	n := 0
+	return func(ctx context.Context, token string) (bao.TokenInfo, error) {
+		mu.Lock()
+		i := min(n, len(results)-1)
+		n++
+		mu.Unlock()
+		return results[i](ctx, token)
+	}
+}
+
 func TestExpiredTokenShowsLogin(t *testing.T) {
-	info := bao.TokenInfo{DisplayName: "short", Policies: []string{"default"}, TTL: 100 * time.Millisecond}
-	c := &fakeClient{addr: addr, token: "env", lookup: okLookup(info)}
+	short := bao.TokenInfo{DisplayName: "short", Policies: []string{"default"}, TTL: 100 * time.Millisecond}
+	c := &fakeClient{addr: addr, token: "env", lookup: lookupSeq(okLookup(short), deniedLookup)}
 	tm, f := start(t, c)
 	f.waitFor(t, "token: short")
-	f.waitFor(t, "The token has expired.")
+	f.waitFor(t, denied)
 	f.waitFor(t, "Token:")
 	finish(t, tm, ctrlC)
-	if c.HasToken() {
-		t.Error("the expired token is still set")
+	if n := len(c.lookups()); n != 2 {
+		t.Errorf("LookupSelf called %d times; want 2 (login, then at expiry)", n)
+	}
+}
+
+func TestRenewedTokenStaysLoggedIn(t *testing.T) {
+	short := bao.TokenInfo{DisplayName: "short", Policies: []string{"default"}, TTL: 100 * time.Millisecond}
+	renewed := bao.TokenInfo{DisplayName: "short", Policies: []string{"default"}, TTL: time.Hour}
+	c := &fakeClient{addr: addr, token: "env", lookup: lookupSeq(okLookup(short), okLookup(renewed))}
+	tm, f := start(t, c)
+	f.waitFor(t, "token: short")
+	f.waitFor(t, "expires in 1h 0m")
+	finish(t, tm, keyQ)
+	if f.anyContains("Token:") {
+		t.Error("a renewed token was sent to the login screen")
 	}
 }

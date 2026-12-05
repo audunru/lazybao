@@ -74,3 +74,7 @@ func clean(s string) string {
 		return r
 	}, s)
 }
+
+// expiresAt returns when a token with ttl expires. It has no monotonic clock reading: that clock
+// stops while the machine sleeps, and the expiry must use the wall clock.
+func expiresAt(now time.Time, ttl time.Duration) time.Time { return now.Add(ttl).Round(0) }

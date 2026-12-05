@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -68,5 +69,12 @@ func TestExpiry(t *testing.T) {
 func TestClean(t *testing.T) {
 	if got := clean("a\x1b]52;c;ZZ\x07b\nc\u009bd"); got != "a]52;c;ZZbcd" {
 		t.Errorf("clean = %q", got)
+	}
+}
+
+func TestExpiresAtUsesWallClock(t *testing.T) {
+	// A monotonic reading stops while the machine sleeps; the expiry time must not keep one.
+	if at := expiresAt(time.Now(), time.Hour); strings.Contains(at.String(), "m=") {
+		t.Errorf("expiresAt keeps a monotonic clock reading: %v", at)
 	}
 }
