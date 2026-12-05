@@ -165,3 +165,13 @@ func TestViewZeroSize(_ *testing.T) {
 	m, _ := ui.New(&fakeClient{addr: addr, lookup: okLookup(ciTok)}).Update(tea.WindowSizeMsg{Width: 0, Height: 0})
 	_ = m.View()
 }
+
+func TestStatusLineRemovesControlChars(t *testing.T) {
+	info := bao.TokenInfo{DisplayName: "evil\x1b]52;c;ZZ\x07", Policies: []string{"p\x1b[2J"}, NoExpiry: true}
+	tm, f := start(t, &fakeClient{addr: addr, token: "env", lookup: okLookup(info)})
+	f.waitFor(t, "never expires")
+	finish(t, tm, keyQ)
+	if f.anyContains("\x1b") || f.anyContains("\x07") {
+		t.Error("a frame holds a control character from the server")
+	}
+}

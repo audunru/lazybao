@@ -4,6 +4,7 @@ package ui
 import (
 	"context"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -19,6 +20,16 @@ const (
 	ready                   // logged in
 )
 
+// tickMsg refreshes the expiry text of the status line.
+type tickMsg struct{}
+
+// tickEvery is how often the expiry text is refreshed.
+const tickEvery = 30 * time.Second
+
+func tick() tea.Cmd {
+	return tea.Tick(tickEvery, func(time.Time) tea.Msg { return tickMsg{} })
+}
+
 // lookupMsg is the result of LookupSelf.
 type lookupMsg struct {
 	info bao.TokenInfo
@@ -30,7 +41,9 @@ type model struct {
 	state  state
 	input  textinput.Model
 	info   bao.TokenInfo
-	errMsg string
+	// expiresAt is when the token expires; zero for a token with no expiry.
+	expiresAt time.Time
+	errMsg    string
 	// ctx ends the running request when the user quits.
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -77,7 +90,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.state, m.info, m.errMsg = ready, msg.info, ""
-		return m, nil
+		if msg.info.NoExpiry {
+			return m, nil
+		}
+		m.expiresAt = time.Now().Add(msg.info.TTL)
+		return m, tick()
+	case tickMsg:
+		// The new frame shows the time that is left now.
+		return m, tick()
 	case tea.KeyPressMsg:
 		switch key := msg.String(); {
 		case key == "ctrl+c", key == "q" && m.state != login:
@@ -115,16 +135,18 @@ func (m model) View() tea.View {
 		}
 		b.WriteString("enter log in · ctrl+c quit\n")
 	case ready:
-		b.WriteString(statusLine(m.info) + "\n\nq quit\n")
+		b.WriteString(statusLine(m.info, m.expiresAt, time.Now()) + "\n\nq quit\n")
 	}
 	return tea.NewView(b.String())
 }
 
-// statusLine returns the facts about the token. It never holds the token.
-func statusLine(info bao.TokenInfo) string {
-	expires := "never expires"
-	if !info.NoExpiry {
-		expires = "expires in " + formatTTL(info.TTL)
+// statusLine returns the facts about the token at now. It never holds the token. The text from the
+// server is cleaned of control characters.
+func statusLine(info bao.TokenInfo, expiresAt, now time.Time) string {
+	policies := make([]string, len(info.Policies))
+	for i, p := range info.Policies {
+		policies[i] = clean(p)
 	}
-	return "token: " + info.DisplayName + " · policies: " + strings.Join(info.Policies, ", ") + " · " + expires
+	return "token: " + clean(info.DisplayName) + " · policies: " + strings.Join(policies, ", ") +
+		" · " + expiry(expiresAt, now)
 }

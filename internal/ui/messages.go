@@ -3,7 +3,9 @@ package ui
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/audunru/lazybao/internal/bao"
 )
@@ -44,4 +46,31 @@ func formatTTL(d time.Duration) string {
 		return fmt.Sprintf("%dm", minutes)
 	}
 	return "under 1m"
+}
+
+// expiry returns the expiry text at now for a token that expires at expiresAt. A zero expiresAt
+// is a token with no expiry. Part of a minute counts as a full minute.
+func expiry(expiresAt, now time.Time) string {
+	if expiresAt.IsZero() {
+		return "never expires"
+	}
+	left := expiresAt.Sub(now)
+	if left <= 0 {
+		return "expired"
+	}
+	if rest := left % time.Minute; rest != 0 {
+		left += time.Minute - rest
+	}
+	return "expires in " + formatTTL(left)
+}
+
+// clean removes the control characters from s, so that text from the server cannot send escape
+// sequences to the terminal.
+func clean(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
 }

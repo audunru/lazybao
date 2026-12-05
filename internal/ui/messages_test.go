@@ -44,3 +44,29 @@ func TestFormatTTL(t *testing.T) {
 		}
 	}
 }
+
+func TestExpiry(t *testing.T) {
+	now := time.Date(2026, 12, 5, 20, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name      string
+		expiresAt time.Time
+		want      string
+	}{
+		{"no expiry", time.Time{}, "never expires"},
+		{"in an hour", now.Add(time.Hour), "expires in 1h 0m"},
+		{"part of a minute counts as a minute", now.Add(time.Hour - time.Millisecond), "expires in 1h 0m"},
+		{"at the time", now, "expired"},
+		{"after the time", now.Add(-time.Minute), "expired"},
+	}
+	for _, c := range cases {
+		if got := expiry(c.expiresAt, now); got != c.want {
+			t.Errorf("%s: expiry = %q; want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestClean(t *testing.T) {
+	if got := clean("a\x1b]52;c;ZZ\x07b\nc\u009bd"); got != "a]52;c;ZZbcd" {
+		t.Errorf("clean = %q", got)
+	}
+}
