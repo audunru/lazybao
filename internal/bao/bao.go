@@ -42,15 +42,7 @@ type client struct {
 // FromEnv returns a client with the settings and the token from the standard client environment
 // variables (BAO_ADDR, BAO_TOKEN, BAO_CACERT, ...; the client also reads the VAULT_* names).
 func FromEnv() (Client, error) {
-	conf := api.DefaultConfig()
-	if conf.Error != nil {
-		return nil, ErrSettings
-	}
-	c, err := api.NewClient(conf)
-	if err != nil {
-		return nil, ErrSettings
-	}
-	return &client{api: c}, nil
+	return build(func(*api.Config) {}, nil)
 }
 
 // New returns a client for cfg.Address with cfg.Token. It ignores BAO_ADDR and BAO_TOKEN; the
@@ -61,20 +53,30 @@ func New(cfg Config) (Client, error) {
 
 // newWithRetries is New with retries as the number of retries; -1 keeps the client default.
 func newWithRetries(cfg Config, retries int) (*client, error) {
+	return build(func(conf *api.Config) {
+		conf.Address = cfg.Address
+		if retries >= 0 {
+			conf.MaxRetries = retries
+		}
+	}, &cfg.Token)
+}
+
+// build makes the client from the environment, after edit has changed the settings. A non-nil
+// token replaces the token from the environment (an empty one clears it). FromEnv and New both use
+// it, so that the integration tests check the same client as the program uses.
+func build(edit func(*api.Config), token *string) (*client, error) {
 	conf := api.DefaultConfig()
 	if conf.Error != nil {
 		return nil, ErrSettings
 	}
-	conf.Address = cfg.Address
-	if retries >= 0 {
-		conf.MaxRetries = retries
-	}
+	edit(conf)
 	c, err := api.NewClient(conf)
 	if err != nil {
 		return nil, ErrSettings
 	}
-	// NewClient reads BAO_TOKEN; an empty cfg.Token clears it.
-	c.SetToken(cfg.Token)
+	if token != nil {
+		c.SetToken(*token)
+	}
 	return &client{api: c}, nil
 }
 
