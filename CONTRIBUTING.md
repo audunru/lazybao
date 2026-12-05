@@ -35,7 +35,8 @@ needs a reason in the PR description. The PR description also lists the transiti
 it adds. Get the list with a `go mod graph` diff:
 
 ```sh
-go mod graph > /tmp/before.txt   # on main
-go mod graph > /tmp/after.txt    # on your branch
-diff /tmp/before.txt /tmp/after.txt
+before=$(mktemp); after=$(mktemp)
+git switch main && go mod graph > "$before"
+git switch - && go mod graph > "$after"
+diff "$before" "$after"
 ```

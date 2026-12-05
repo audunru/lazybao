@@ -13,6 +13,8 @@ check.
 
 - No secret value and no token in output, error messages, files, temporary files, logs or panic
   output. Panic values are dropped (`internal/ui/safe.go`). Errors never wrap a request body.
+- These rules apply to all write code. The write features are not built yet, and `--read-only`
+  comes with the first one.
 - Every write is a full write with `cas` set to the version that the user read (`cas=0` for a new
   path). Every write needs an explicit confirmation, default No. Never use PATCH. Never merge
   changes automatically.
@@ -27,8 +29,10 @@ check.
 
 ## Dependencies
 
-- A new direct dependency needs a reason in the PR and the list of transitive modules it adds
-  (`go mod graph` diff). Direct dependencies now are Bubble Tea, Bubbles, Lip Gloss and `teatest`.
+- The allowed direct dependencies are Bubble Tea, Bubbles, Lip Gloss, the OpenBao client
+  (`github.com/openbao/openbao/api`, from issue #4) and test helpers. `go.mod` shows which are in
+  use now. Anything else needs a reason in the PR and the list of transitive modules it adds
+  (`go mod graph` diff).
 - GitHub Actions are pinned by full commit SHA, with the tag in a trailing comment.
 
 ## Commits
