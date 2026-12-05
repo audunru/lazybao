@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -546,4 +547,45 @@ func TestGoToFolderWithoutSlash(t *testing.T) {
 	if got := c.listCalls(); len(got) != 2 {
 		t.Errorf("listCalls = %q; want the two LISTs of openApp only", got)
 	}
+}
+
+func TestEnterListsOpenFolderFromGoTo(t *testing.T) {
+	c := browseClient([]string{"secret"}, listing(map[string][]string{
+		"": {"other", "team/"}, "team/": {"app/", "x"}, "team/app/": {"db"},
+	}))
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	goTo(tm, "secret/team/app/")
+	tm.Send(enter)
+	f.waitFor(t, "db")
+	tm.Send(keyK)
+	tm.Send(keyK) // from app/ to secret/
+	f.waitFor(t, "> ▾ secret/")
+	tm.Send(enter)
+	f.waitFor(t, "other")
+	finish(t, tm, keyQ)
+	if got := c.listCalls(); !slices.Equal(got, []string{"secret/team/app/", "secret/"}) {
+		t.Errorf("listCalls = %q", got)
+	}
+}
+
+func TestEnterRetriesFailedOpenFolder(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	c := browseClient([]string{"secret"}, func(context.Context, string, string) ([]string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		calls++
+		if calls == 1 {
+			return nil, &bao.Error{Kind: bao.Unreachable, Op: "list the secrets"}
+		}
+		return []string{"db"}, nil
+	})
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "not reachable")
+	tm.Send(enter)
+	f.waitFor(t, "db")
+	finish(t, tm, keyQ)
 }

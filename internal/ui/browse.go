@@ -221,7 +221,8 @@ func (b browse) key(key string) (browse, tea.Cmd) {
 	case "k", "up":
 		b.cursor = max(b.cursor-1, 0)
 	case "enter", "l", "right":
-		if r.n == nil || r.n.kind == secretKind || r.n.open {
+		// An open folder is listed too when it is not loaded (g opened it) or its LIST failed.
+		if r.n == nil || r.n.kind == secretKind {
 			return b, nil
 		}
 		r.n.open = true
