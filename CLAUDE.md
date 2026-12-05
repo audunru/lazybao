@@ -30,7 +30,7 @@ check.
 ## Dependencies
 
 - The allowed direct dependencies are Bubble Tea, Bubbles, Lip Gloss, the OpenBao client
-  (`github.com/openbao/openbao/api`, from issue #4) and test helpers. Also
+  (`github.com/openbao/openbao/api/v2`, from issue #4) and test helpers. Also
   `github.com/charmbracelet/x/term`: it is part of the Bubble Tea project and already in its
   module graph. `go.mod` shows which are in use now. Anything else needs a reason in the PR and
   the list of transitive modules it adds (`go mod graph` diff).

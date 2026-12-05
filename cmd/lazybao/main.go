@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
 
+	"github.com/audunru/lazybao/internal/bao"
 	"github.com/audunru/lazybao/internal/buildinfo"
 	"github.com/audunru/lazybao/internal/ui"
 )
@@ -53,7 +54,13 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "lazybao: needs an interactive terminal")
 		return 1
 	}
-	final, err := newProgram(ui.Safe(ui.New()), stdin, stdout).Run()
+	client, err := bao.FromEnv()
+	if err != nil {
+		// A fixed text: an error from the client can hold a setting that we did not check.
+		_, _ = fmt.Fprintln(stderr, "lazybao: the connection settings are not valid")
+		return 1
+	}
+	final, err := newProgram(ui.Safe(ui.New(client)), stdin, stdout).Run()
 	return exitCode(final, err, stderr)
 }
 

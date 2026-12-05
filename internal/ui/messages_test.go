@@ -1,0 +1,80 @@
+package ui
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/audunru/lazybao/internal/bao"
+)
+
+func TestErrorMessage(t *testing.T) {
+	const addr = "http://bao.test:8200"
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{&bao.Error{Kind: bao.Unreachable}, "Cannot reach OpenBao at http://bao.test:8200."},
+		{&bao.Error{Kind: bao.Sealed, Status: 503}, "OpenBao is sealed."},
+		{&bao.Error{Kind: bao.Untrusted}, "The TLS certificate of OpenBao at http://bao.test:8200 is not trusted. Check BAO_CACERT."},
+		{&bao.Error{Kind: bao.Denied, Status: 403}, "The token is not valid, has expired, or has no permission to look itself up."},
+		{&bao.Error{Kind: bao.Other, Status: 500}, "OpenBao returned status 500."},
+		{errors.New("SECRET-VALUE-123"), "The request failed."},
+	}
+	for _, c := range cases {
+		if got := errorMessage(c.err, addr); got != c.want {
+			t.Errorf("errorMessage(%v) = %q; want %q", c.err, got, c.want)
+		}
+	}
+}
+
+func TestFormatTTL(t *testing.T) {
+	cases := []struct {
+		d    time.Duration
+		want string
+	}{
+		{3*24*time.Hour + 4*time.Hour, "3d 4h"},
+		{23*time.Hour + 14*time.Minute, "23h 14m"},
+		{14 * time.Minute, "14m"},
+		{30 * time.Second, "under 1m"},
+	}
+	for _, c := range cases {
+		if got := formatTTL(c.d); got != c.want {
+			t.Errorf("formatTTL(%v) = %q; want %q", c.d, got, c.want)
+		}
+	}
+}
+
+func TestExpiry(t *testing.T) {
+	now := time.Date(2026, 12, 5, 20, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name      string
+		expiresAt time.Time
+		want      string
+	}{
+		{"no expiry", time.Time{}, "never expires"},
+		{"in an hour", now.Add(time.Hour), "expires in 1h 0m"},
+		{"part of a minute counts as a minute", now.Add(time.Hour - time.Millisecond), "expires in 1h 0m"},
+		{"at the time", now, "expired"},
+		{"after the time", now.Add(-time.Minute), "expired"},
+	}
+	for _, c := range cases {
+		if got := expiry(c.expiresAt, now); got != c.want {
+			t.Errorf("%s: expiry = %q; want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestClean(t *testing.T) {
+	if got := clean("a\x1b]52;c;ZZ\x07b\nc\u009bd"); got != "a]52;c;ZZbcd" {
+		t.Errorf("clean = %q", got)
+	}
+}
+
+func TestExpiresAtUsesWallClock(t *testing.T) {
+	// A monotonic reading stops while the machine sleeps; the expiry time must not keep one.
+	if at := expiresAt(time.Now(), time.Hour); strings.Contains(at.String(), "m=") {
+		t.Errorf("expiresAt keeps a monotonic clock reading: %v", at)
+	}
+}

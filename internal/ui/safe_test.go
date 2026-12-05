@@ -130,13 +130,13 @@ func TestNoPanic(t *testing.T) {
 }
 
 func TestNotSafe(t *testing.T) {
-	if ui.Crashed(ui.New()) || ui.CrashStack(ui.New()) != nil {
+	if ui.Crashed(ui.New(&fakeClient{addr: addr})) || ui.CrashStack(ui.New(&fakeClient{addr: addr})) != nil {
 		t.Error("a model that Safe did not wrap reports a crash")
 	}
 }
 
 func TestViewUsesAltScreen(t *testing.T) {
-	if !ui.Safe(ui.New()).View().AltScreen {
+	if !ui.Safe(ui.New(&fakeClient{addr: addr})).View().AltScreen {
 		t.Error("View().AltScreen = false, want true")
 	}
 }
