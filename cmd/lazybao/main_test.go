@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/audunru/lazybao/internal/bao"
 	"github.com/audunru/lazybao/internal/buildinfo"
 	"github.com/audunru/lazybao/internal/ui"
 )
@@ -116,6 +117,20 @@ func TestStdoutNotAFile(t *testing.T) {
 	}
 }
 
+func TestBadSettings(t *testing.T) {
+	t.Setenv("BAO_CACERT", "/nonexistent/ca.pem")
+	in, out := openDevNull(t), openDevNull(t)
+	fakeTerminals(t, in, out)
+	var errOut bytes.Buffer
+	if code := run(nil, in, out, &errOut); code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	const want = "lazybao: the connection settings are not valid\n"
+	if errOut.String() != want {
+		t.Errorf("stderr = %q, want %q", errOut.String(), want)
+	}
+}
+
 type panicOnKey struct{}
 
 func (panicOnKey) Init() tea.Cmd                       { return nil }
@@ -142,7 +157,7 @@ func TestExitCodeAfterCrash(t *testing.T) {
 
 func TestExitCodeAfterRunError(t *testing.T) {
 	var errOut bytes.Buffer
-	if code := exitCode(ui.New(), errors.New("SECRET-VALUE-123"), &errOut); code != 1 {
+	if code := exitCode(ui.New(testClient(t)), errors.New("SECRET-VALUE-123"), &errOut); code != 1 {
 		t.Fatalf("exit code = %d, want 1", code)
 	}
 	if errOut.String() != "lazybao: the terminal UI failed\n" {
@@ -152,7 +167,7 @@ func TestExitCodeAfterRunError(t *testing.T) {
 
 func TestExitCodeAfterQuit(t *testing.T) {
 	var errOut bytes.Buffer
-	if code := exitCode(ui.Safe(ui.New()), nil, &errOut); code != 0 || errOut.Len() != 0 {
+	if code := exitCode(ui.Safe(ui.New(testClient(t))), nil, &errOut); code != 0 || errOut.Len() != 0 {
 		t.Fatalf("exit code = %d, stderr = %q, want 0 and empty", code, errOut.String())
 	}
 }
@@ -174,7 +189,7 @@ func TestNewProgramScrubsDebugEnv(t *testing.T) {
 	t.Setenv("TEA_TRACE", dir+"/trace.log")
 	t.Setenv("TEA_DEBUG", "true")
 	in, out := openDevNull(t), openDevNull(t)
-	if newProgram(ui.New(), in, out) == nil {
+	if newProgram(ui.New(testClient(t)), in, out) == nil {
 		t.Fatal("newProgram returned nil")
 	}
 	for _, k := range []string{"TEA_TRACE", "TEA_DEBUG"} {
@@ -182,4 +197,15 @@ func TestNewProgramScrubsDebugEnv(t *testing.T) {
 			t.Errorf("%s = %q after newProgram, want it unset", k, v)
 		}
 	}
+}
+
+// testClient returns a client for the model. The tests do not run the program, so it sends no
+// request.
+func testClient(t *testing.T) bao.Client {
+	t.Helper()
+	c, err := bao.New(bao.Config{Address: "http://127.0.0.1:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }

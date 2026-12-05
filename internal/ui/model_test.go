@@ -1,40 +1,167 @@
 package ui_test
 
 import (
-	"bytes"
-	"io"
+	"context"
+	"slices"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/exp/teatest/v2"
 
+	"github.com/audunru/lazybao/internal/bao"
 	"github.com/audunru/lazybao/internal/ui"
 )
 
-func quitWith(t *testing.T, key tea.KeyPressMsg) {
+const (
+	addr     = "http://bao.test:8200"
+	token    = "tok-SECRET-1"
+	denied   = "The token is not valid, has expired, or has no permission to look itself up."
+	statusCI = "token: ci-deploy · policies: default, app-read · expires in 23h 14m"
+)
+
+var (
+	enter = tea.KeyPressMsg{Code: tea.KeyEnter}
+	ctrlC = tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
+	keyQ  = tea.KeyPressMsg{Code: 'q', Text: "q"}
+	ciTok = bao.TokenInfo{
+		DisplayName: "ci-deploy",
+		Policies:    []string{"default", "app-read"},
+		TTL:         23*time.Hour + 14*time.Minute,
+	}
+)
+
+func okLookup(info bao.TokenInfo) func(context.Context, string) (bao.TokenInfo, error) {
+	return func(context.Context, string) (bao.TokenInfo, error) { return info, nil }
+}
+
+func deniedLookup(context.Context, string) (bao.TokenInfo, error) {
+	return bao.TokenInfo{}, &bao.Error{Kind: bao.Denied, Op: "look up the token", Status: 403}
+}
+
+func start(t *testing.T, c *fakeClient) (*teatest.TestModel, *frames) {
 	t.Helper()
-	tm := teatest.NewTestModel(t, ui.New(), teatest.WithInitialTermSize(80, 24))
+	m, f := record(ui.New(c))
+	return teatest.NewTestModel(t, m, teatest.WithInitialTermSize(80, 24)), f
+}
+
+func finish(t *testing.T, tm *teatest.TestModel, key tea.KeyPressMsg) {
+	t.Helper()
 	tm.Send(key)
 	tm.WaitFinished(t, teatest.WithFinalTimeout(time.Second))
-	out, err := io.ReadAll(tm.FinalOutput(t))
-	if err != nil {
-		t.Fatal(err)
+}
+
+func TestEnvTokenShowsStatusLine(t *testing.T) {
+	tm, f := start(t, &fakeClient{addr: addr, token: "env", lookup: okLookup(ciTok)})
+	f.waitFor(t, statusCI)
+	finish(t, tm, keyQ)
+}
+
+func TestRootTokenNeverExpires(t *testing.T) {
+	info := bao.TokenInfo{DisplayName: "root", Policies: []string{"root"}, NoExpiry: true}
+	tm, f := start(t, &fakeClient{addr: addr, token: "env", lookup: okLookup(info)})
+	f.waitFor(t, "never expires")
+	finish(t, tm, keyQ)
+}
+
+func TestNoTokenShowsLogin(t *testing.T) {
+	c := &fakeClient{addr: addr, lookup: okLookup(ciTok)}
+	tm, f := start(t, c)
+	f.waitFor(t, "Token:")
+	f.waitFor(t, addr)
+	finish(t, tm, ctrlC)
+	if n := len(c.lookups()); n != 0 {
+		t.Errorf("LookupSelf called %d times; want 0", n)
 	}
-	if !bytes.Contains(out, []byte("lazybao")) {
-		t.Errorf("final output does not contain %q", "lazybao")
+}
+
+func TestLoginSuccess(t *testing.T) {
+	c := &fakeClient{addr: addr, lookup: okLookup(ciTok)}
+	tm, f := start(t, c)
+	f.waitFor(t, "Token:")
+	tm.Send(tea.PasteMsg{Content: token})
+	tm.Send(enter)
+	f.waitFor(t, statusCI)
+	finish(t, tm, keyQ)
+	if got := c.lookups(); !slices.Equal(got, []string{token}) {
+		t.Errorf("lookups = %d calls; want one with the pasted token", len(got))
+	}
+	if f.anyContains(token) {
+		t.Error("a frame shows the token")
+	}
+}
+
+func TestLoginDeniedClearsField(t *testing.T) {
+	c := &fakeClient{addr: addr, lookup: deniedLookup}
+	tm, f := start(t, c)
+	f.waitFor(t, "Token:")
+	tm.Send(tea.PasteMsg{Content: token})
+	tm.Send(enter)
+	f.waitFor(t, denied)
+	tm.Send(enter) // the field is empty now: no second lookup
+	finish(t, tm, ctrlC)
+	if n := len(c.lookups()); n != 1 {
+		t.Errorf("LookupSelf called %d times; want 1", n)
+	}
+	if f.anyContains(token) {
+		t.Error("a frame shows the token")
+	}
+}
+
+func TestEnvTokenDeniedShowsLogin(t *testing.T) {
+	tm, f := start(t, &fakeClient{addr: addr, token: "env", lookup: deniedLookup})
+	f.waitFor(t, denied)
+	f.waitFor(t, "Token:")
+	finish(t, tm, ctrlC)
+}
+
+func TestLoginEmptyEnterDoesNothing(t *testing.T) {
+	c := &fakeClient{addr: addr, lookup: okLookup(ciTok)}
+	tm, f := start(t, c)
+	f.waitFor(t, "Token:")
+	tm.Send(enter)
+	finish(t, tm, ctrlC)
+	if n := len(c.lookups()); n != 0 {
+		t.Errorf("LookupSelf called %d times; want 0", n)
+	}
+}
+
+func TestQuitWhileConnecting(t *testing.T) {
+	block := func(ctx context.Context, _ string) (bao.TokenInfo, error) {
+		<-ctx.Done()
+		return bao.TokenInfo{}, ctx.Err()
+	}
+	tm, f := start(t, &fakeClient{addr: addr, token: "env", lookup: block})
+	f.waitFor(t, "Connecting to "+addr)
+	finish(t, tm, ctrlC)
+}
+
+func TestQOnLoginTypesQ(t *testing.T) {
+	c := &fakeClient{addr: addr, lookup: okLookup(ciTok)}
+	tm, f := start(t, c)
+	f.waitFor(t, "Token:")
+	tm.Send(keyQ)
+	tm.Send(enter)
+	f.waitFor(t, statusCI)
+	finish(t, tm, keyQ)
+	if got := c.lookups(); !slices.Equal(got, []string{"q"}) {
+		t.Errorf("lookups = %q; want one with the token %q", got, "q")
 	}
 }
 
 func TestQuitWithQ(t *testing.T) {
-	quitWith(t, tea.KeyPressMsg{Code: 'q', Text: "q"})
+	tm, f := start(t, &fakeClient{addr: addr, token: "env", lookup: okLookup(ciTok)})
+	f.waitFor(t, statusCI)
+	finish(t, tm, keyQ)
 }
 
 func TestQuitWithCtrlC(t *testing.T) {
-	quitWith(t, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	tm, f := start(t, &fakeClient{addr: addr, token: "env", lookup: okLookup(ciTok)})
+	f.waitFor(t, statusCI)
+	finish(t, tm, ctrlC)
 }
 
 func TestViewZeroSize(_ *testing.T) {
-	m, _ := ui.New().Update(tea.WindowSizeMsg{Width: 0, Height: 0})
+	m, _ := ui.New(&fakeClient{addr: addr, lookup: okLookup(ciTok)}).Update(tea.WindowSizeMsg{Width: 0, Height: 0})
 	_ = m.View()
 }
