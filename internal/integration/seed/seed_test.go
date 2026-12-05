@@ -71,9 +71,12 @@ func TestSecretsShape(t *testing.T) {
 }
 
 // leaves returns each string of 8 characters or more and each number in v, also inside arrays and
-// objects.
-func leaves(v any) []string {
+// objects. It fails the test for a type that Needles does not walk, such as int or []string: a
+// value of that type would never be a search term of the leak scan.
+func leaves(t *testing.T, v any) []string {
+	t.Helper()
 	switch x := v.(type) {
+	case nil, bool:
 	case string:
 		if len(x) >= 8 {
 			return []string{x}
@@ -83,15 +86,17 @@ func leaves(v any) []string {
 	case []any:
 		var out []string
 		for _, e := range x {
-			out = append(out, leaves(e)...)
+			out = append(out, leaves(t, e)...)
 		}
 		return out
 	case map[string]any:
 		var out []string
 		for _, e := range x {
-			out = append(out, leaves(e)...)
+			out = append(out, leaves(t, e)...)
 		}
 		return out
+	default:
+		t.Errorf("a seed value has the type %T; use string, float64, bool, nil, []any or map[string]any", v)
 	}
 	return nil
 }
@@ -104,7 +109,7 @@ func TestNeedlesCoverSeedStrings(t *testing.T) {
 	for _, s := range Secrets() {
 		for i, version := range s.Versions {
 			for key, v := range version {
-				for _, leaf := range leaves(v) {
+				for _, leaf := range leaves(t, v) {
 					if !values[leaf] {
 						t.Errorf("%s version %d key %s: a value is not a needle", s.Path, i+1, key)
 					}
