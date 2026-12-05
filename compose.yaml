@@ -1,0 +1,15 @@
+# OpenBao in dev mode for the integration tests. Run them with `make integration`.
+services:
+  openbao:
+    image: openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
+    environment:
+      # Fixed dev root token; the same value is seed.RootToken. Not a real secret.
+      BAO_DEV_ROOT_TOKEN_ID: lazybao-it-root-795987686fbc
+      BAO_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+    ports:
+      - "127.0.0.1:18200:8200"
+    healthcheck:
+      test: ["CMD", "bao", "status", "-address=http://127.0.0.1:8200"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
