@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
@@ -27,6 +29,8 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 	var parseOut bytes.Buffer
 	fs.SetOutput(&parseOut)
 	version := fs.Bool("version", false, "print the version and exit")
+	var mounts []string
+	fs.Func("mount", "a KV v2 mount to show (repeatable); lazybao then does not list the mounts", parseMount(&mounts))
 	err := fs.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
 		fs.SetOutput(stdout)
@@ -60,8 +64,23 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "lazybao: the connection settings are not valid")
 		return 1
 	}
-	final, err := newProgram(ui.Safe(ui.New(client)), stdin, stdout).Run()
+	final, err := newProgram(ui.Safe(ui.New(client, ui.Options{Mounts: mounts})), stdin, stdout).Run()
 	return exitCode(final, err, stderr)
+}
+
+// parseMount returns the function for the --mount flag. It adds the mount name without the
+// slashes at the start and at the end, and skips a name that it already has.
+func parseMount(mounts *[]string) func(string) error {
+	return func(v string) error {
+		name := strings.Trim(v, "/")
+		if name == "" {
+			return errors.New("--mount: the mount name is empty")
+		}
+		if !slices.Contains(*mounts, name) {
+			*mounts = append(*mounts, name)
+		}
+		return nil
+	}
 }
 
 // newProgram returns the Bubble Tea program for m. It calls scrubDebugEnv first, because

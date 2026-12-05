@@ -50,6 +50,7 @@ type lookupMsg struct {
 
 type model struct {
 	client bao.Client
+	opts   Options
 	state  state
 	input  textinput.Model
 	info   bao.TokenInfo
@@ -61,8 +62,15 @@ type model struct {
 	cancel context.CancelFunc
 }
 
+// Options are the settings of the UI.
+type Options struct {
+	// Mounts are the KV v2 mounts to show. When it is empty, the UI lists the mounts that the
+	// token can see.
+	Mounts []string
+}
+
 // New returns the root model. It starts with the login screen when c has no token.
-func New(c bao.Client) tea.Model {
+func New(c bao.Client, opts Options) tea.Model {
 	in := textinput.New()
 	in.Prompt = ""
 	// The token is not shown, not even as mask characters: its length stays hidden too.
@@ -72,7 +80,7 @@ func New(c bao.Client) tea.Model {
 	in.KeyMap.Paste.SetEnabled(false)
 	in.Focus()
 	ctx, cancel := context.WithCancel(context.Background())
-	m := model{client: c, state: login, input: in, ctx: ctx, cancel: cancel}
+	m := model{client: c, opts: opts, state: login, input: in, ctx: ctx, cancel: cancel}
 	if c.HasToken() {
 		m.state = connecting
 	}
