@@ -41,4 +41,4 @@ check.
 - Conventional Commits. `feat` releases a minor version; `fix`, `perf`, a revert and
   `build(deps)` a patch; a breaking change a major. Other types release nothing. The table in
   `CONTRIBUTING.md` has the details.
-- Before a PR: `go test -race ./...` and `golangci-lint run`.
+- Before a PR: `go test -race ./...`, `golangci-lint run` and `make integration`.
