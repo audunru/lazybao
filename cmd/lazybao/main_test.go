@@ -45,8 +45,11 @@ func TestHelpFlag(t *testing.T) {
 	if code := run([]string{"--help"}, os.Stdin, &out, &errOut); code != 0 {
 		t.Fatalf("exit code = %d, want 0", code)
 	}
-	if !strings.Contains(errOut.String(), "Usage") {
-		t.Errorf("stderr = %q, want it to contain Usage", errOut.String())
+	if !strings.Contains(out.String(), "Usage") {
+		t.Errorf("stdout = %q, want it to contain Usage", out.String())
+	}
+	if errOut.Len() != 0 {
+		t.Errorf("stderr = %q, want it empty", errOut.String())
 	}
 }
 

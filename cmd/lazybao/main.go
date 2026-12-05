@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
@@ -21,12 +22,19 @@ func main() {
 
 func run(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("lazybao", flag.ContinueOnError)
-	fs.SetOutput(stderr)
+	// Parse writes its messages to a buffer: --help goes to stdout, an error to stderr.
+	var parseOut bytes.Buffer
+	fs.SetOutput(&parseOut)
 	version := fs.Bool("version", false, "print the version and exit")
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return 0
-		}
+	err := fs.Parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		fs.SetOutput(stdout)
+		fs.Usage()
+		return 0
+	}
+	fs.SetOutput(stderr)
+	if err != nil {
+		_, _ = stderr.Write(parseOut.Bytes())
 		return 2
 	}
 	if fs.NArg() > 0 {
