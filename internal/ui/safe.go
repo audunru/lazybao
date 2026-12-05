@@ -42,6 +42,9 @@ type safeModel struct {
 // Safe wraps m so that a panic in its Init, Update or View, or in a tea.Cmd that they return
 // (also inside tea.Batch and tea.Sequence), is recovered. The program then quits through
 // tea.Quit, so Bubble Tea restores the terminal. Use Crashed and CrashStack on the final model.
+//
+// The callback of a tea.Exec command is not covered: Bubble Tea calls it on its own, after the
+// external process ends. Such a callback must recover its own panics.
 func Safe(m tea.Model) tea.Model {
 	return safeModel{inner: m, crash: &crash{done: make(chan struct{})}}
 }
@@ -90,7 +93,10 @@ func (s safeModel) Update(msg tea.Msg) (m tea.Model, cmd tea.Cmd) {
 	return s, s.wrap(innerCmd)
 }
 
+// View always uses the alternate screen, so that no frame stays in the scrollback after the
+// program exits or crashes: a frame can hold a secret.
 func (s safeModel) View() (v tea.View) {
+	defer func() { v.AltScreen = true }()
 	if s.crash.get() != nil {
 		return tea.NewView("")
 	}

@@ -134,3 +134,22 @@ func TestNotSafe(t *testing.T) {
 		t.Error("a model that Safe did not wrap reports a crash")
 	}
 }
+
+func TestViewUsesAltScreen(t *testing.T) {
+	if !ui.Safe(ui.New()).View().AltScreen {
+		t.Error("View().AltScreen = false, want true")
+	}
+}
+
+func TestViewUsesAltScreenAfterCrash(t *testing.T) {
+	m := ui.Safe(panicky{where: inView, pressed: true})
+	if !m.View().AltScreen {
+		t.Error("View().AltScreen = false at the panic, want true")
+	}
+	if !ui.Crashed(m) {
+		t.Fatal("Crashed(m) = false, want true")
+	}
+	if !m.View().AltScreen {
+		t.Error("View().AltScreen = false after the crash, want true")
+	}
+}
