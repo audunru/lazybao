@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -48,13 +47,24 @@ func currentVersions(t *testing.T) map[string]int {
 	return out
 }
 
-// TestNoOpenBaoEnv makes sure that no test can reach a real server through the variables of the
-// OpenBao client.
-func TestNoOpenBaoEnv(t *testing.T) {
-	for _, kv := range os.Environ() {
-		if name, _, _ := strings.Cut(kv, "="); strings.HasPrefix(name, "BAO_") || strings.HasPrefix(name, "VAULT_") {
-			t.Errorf("%s is set; run the tests with `make integration`, which removes it", name)
-		}
+func TestCheckEnvRejectsOpenBaoVariables(t *testing.T) {
+	for _, name := range []string{"BAO_ADDR", "BAO_TOKEN", "VAULT_ADDR"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "http://127.0.0.1:1")
+			err := checkEnv()
+			if err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "make integration") {
+				t.Fatalf("checkEnv = %v, want an error that names %s and tells to run make integration", err, name)
+			}
+			if strings.Contains(err.Error(), "127.0.0.1:1") {
+				t.Error("the error contains the value of the variable")
+			}
+		})
+	}
+}
+
+func TestCheckEnvAcceptsCleanEnv(t *testing.T) {
+	if err := checkEnv(); err != nil {
+		t.Fatalf("checkEnv = %v in the environment of make integration", err)
 	}
 }
 

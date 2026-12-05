@@ -52,7 +52,9 @@ The tests use the address in `LAZYBAO_IT_ADDR` (default `http://127.0.0.1:18200`
 
 1. Put `//go:build integration` on the first line of the test file.
 2. Call `integration.Setup(t)` at the start of each test. It seeds the server once per test
-   process.
+   process. It stops the test when a `BAO_*` or `VAULT_*` variable is set, because lazybao code
+   would then reach the server that it names. A test that needs such a variable sets it with
+   `t.Setenv` after `Setup`.
 3. Use the constants in `internal/integration/seed`: the paths, the values, `seed.RootToken` and
    `seed.NarrowToken`. The narrow token can create, read, update and list under
    `secret/lazybao-test/app/` only. It cannot read `sys/mounts` and cannot use PATCH.

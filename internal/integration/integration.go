@@ -37,10 +37,15 @@ func Addr() string {
 	return seed.DefaultAddr
 }
 
-// Setup seeds the test server once per test process. It stops the test when the server does not
-// answer. It logs seed.Marker, which tells the leak scan that it reads the real test output.
+// Setup seeds the test server once per test process. It stops the test when a BAO_* or VAULT_*
+// variable is set, because lazybao code would then reach the server that it names, and when the
+// test server does not answer. It logs seed.Marker, which tells the leak scan that it reads the
+// real test output. Call it before t.Setenv of an OpenBao variable.
 func Setup(t *testing.T) {
 	t.Helper()
+	if err := checkEnv(); err != nil {
+		t.Fatal(err)
+	}
 	seedOnce.Do(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
@@ -52,6 +57,17 @@ func Setup(t *testing.T) {
 	if errSeed != nil {
 		t.Fatal(errSeed)
 	}
+}
+
+// checkEnv returns an error that names the first BAO_* or VAULT_* variable in the environment.
+// The error never has the value.
+func checkEnv() error {
+	for _, kv := range os.Environ() {
+		if name, _, _ := strings.Cut(kv, "="); strings.HasPrefix(name, "BAO_") || strings.HasPrefix(name, "VAULT_") {
+			return fmt.Errorf("%s is set and can point to a real server; run the tests with `make integration`, which removes it", name)
+		}
+	}
+	return nil
 }
 
 // LogErr logs the text of err, so that the leak scan reads it. Integration tests call it for each
