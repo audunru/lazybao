@@ -1,0 +1,41 @@
+# Contributing
+
+## Behaviour
+
+The OpenBao web UI (the KV v2 pages) is the model for how lazybao behaves. Read the
+[design](https://github.com/audunru/lazybao/issues/1) first. A deviation from the web UI needs a
+written reason in the code or in the PR.
+
+## Commits
+
+Use [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<scope>): <description>`.
+semantic-release makes a release from the commits on `main`:
+
+| Commit | Release |
+|---|---|
+| `feat` | minor |
+| `fix` | patch |
+| `build(deps)` | patch |
+| breaking change (`!` or `BREAKING CHANGE:`) | major |
+| other types (`docs`, `chore`, `ci`, `test`, `refactor`, ...) | none |
+
+## Before a pull request
+
+```sh
+go test -race ./...
+golangci-lint run
+```
+
+CI also runs `go vet` and `govulncheck`.
+
+## Dependencies
+
+The dependency tree must stay small enough for one person to review. A new direct dependency
+needs a reason in the PR description. The PR description also lists the transitive modules that
+it adds. Get the list with a `go mod graph` diff:
+
+```sh
+go mod graph > /tmp/before.txt   # on main
+go mod graph > /tmp/after.txt    # on your branch
+diff /tmp/before.txt /tmp/after.txt
+```
