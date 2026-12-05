@@ -1,0 +1,53 @@
+version: 2
+
+project_name: lazybao
+
+builds:
+  - id: lazybao
+    main: ./cmd/lazybao
+    binary: lazybao
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X github.com/audunru/lazybao/internal/buildinfo.Version={{.Version}} -X github.com/audunru/lazybao/internal/buildinfo.Commit={{.ShortCommit}} -X github.com/audunru/lazybao/internal/buildinfo.Date={{.CommitDate}}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+
+archives:
+  - formats: [tar.gz]
+
+checksum:
+  name_template: checksums.txt
+
+sboms:
+  - artifacts: archive
+
+dockers_v2:
+  - images:
+      - ghcr.io/audunru/lazybao
+    tags:
+      - "{{ .Version }}"
+      - "{{ .Major }}.{{ .Minor }}"
+      - latest
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    labels:
+      org.opencontainers.image.source: https://github.com/audunru/lazybao
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.created: "{{ .CommitDate }}"
+      org.opencontainers.image.licenses: MIT
+
+release:
+  mode: keep-existing
+
+changelog:
+  disable: true

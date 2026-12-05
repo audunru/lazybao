@@ -1,0 +1,185 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/audunru/lazybao/internal/buildinfo"
+	"github.com/audunru/lazybao/internal/ui"
+)
+
+func TestVersionFlag(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"--version"}, os.Stdin, &out, &errOut); code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	if want := buildinfo.String() + "\n"; out.String() != want {
+		t.Errorf("stdout = %q, want %q", out.String(), want)
+	}
+}
+
+func TestUnknownFlag(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"--nope"}, os.Stdin, &out, &errOut); code != 2 {
+		t.Fatalf("exit code = %d, want 2", code)
+	}
+	if !strings.Contains(errOut.String(), "Usage") {
+		t.Errorf("stderr = %q, want it to contain Usage", errOut.String())
+	}
+}
+
+func TestExtraArgument(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"extra"}, os.Stdin, &out, &errOut); code != 2 {
+		t.Fatalf("exit code = %d, want 2", code)
+	}
+}
+
+func TestHelpFlag(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"--help"}, os.Stdin, &out, &errOut); code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	if !strings.Contains(out.String(), "Usage") {
+		t.Errorf("stdout = %q, want it to contain Usage", out.String())
+	}
+	if errOut.Len() != 0 {
+		t.Errorf("stderr = %q, want it empty", errOut.String())
+	}
+}
+
+// openDevNull returns a file that the faked isTerminal can tell apart by its descriptor.
+func openDevNull(t *testing.T) *os.File {
+	t.Helper()
+	f, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	return f
+}
+
+func fakeTerminals(t *testing.T, terminals ...*os.File) {
+	t.Helper()
+	old := isTerminal
+	t.Cleanup(func() { isTerminal = old })
+	isTerminal = func(fd uintptr) bool {
+		for _, f := range terminals {
+			if f.Fd() == fd {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+const notATerminal = "lazybao: needs an interactive terminal\n"
+
+func TestNotATerminal(t *testing.T) {
+	in, out := openDevNull(t), openDevNull(t)
+	fakeTerminals(t, out)
+	var errOut bytes.Buffer
+	if code := run(nil, in, out, &errOut); code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	if errOut.String() != notATerminal {
+		t.Errorf("stderr = %q, want %q", errOut.String(), notATerminal)
+	}
+}
+
+func TestStdoutNotATerminal(t *testing.T) {
+	in, out := openDevNull(t), openDevNull(t)
+	fakeTerminals(t, in)
+	var errOut bytes.Buffer
+	if code := run(nil, in, out, &errOut); code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	if errOut.String() != notATerminal {
+		t.Errorf("stderr = %q, want %q", errOut.String(), notATerminal)
+	}
+}
+
+func TestStdoutNotAFile(t *testing.T) {
+	in := openDevNull(t)
+	fakeTerminals(t, in)
+	var out, errOut bytes.Buffer
+	if code := run(nil, in, &out, &errOut); code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	if errOut.String() != notATerminal {
+		t.Errorf("stderr = %q, want %q", errOut.String(), notATerminal)
+	}
+}
+
+type panicOnKey struct{}
+
+func (panicOnKey) Init() tea.Cmd                       { return nil }
+func (panicOnKey) Update(tea.Msg) (tea.Model, tea.Cmd) { panic("SECRET-VALUE-123") }
+func (panicOnKey) View() tea.View                      { return tea.NewView("") }
+
+func TestExitCodeAfterCrash(t *testing.T) {
+	final, _ := ui.Safe(panicOnKey{}).Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	var errOut bytes.Buffer
+	if code := exitCode(final, nil, &errOut); code != 70 {
+		t.Fatalf("exit code = %d, want 70", code)
+	}
+	const head = "lazybao: internal error; please report it with the stack trace below\n"
+	if !strings.HasPrefix(errOut.String(), head) {
+		t.Errorf("stderr = %q, want prefix %q", errOut.String(), head)
+	}
+	if !bytes.Contains(errOut.Bytes(), ui.CrashStack(final)) {
+		t.Error("stderr does not contain the crash stack")
+	}
+	if strings.Contains(errOut.String(), "SECRET-VALUE-123") {
+		t.Error("stderr contains the panic value")
+	}
+}
+
+func TestExitCodeAfterRunError(t *testing.T) {
+	var errOut bytes.Buffer
+	if code := exitCode(ui.New(), errors.New("SECRET-VALUE-123"), &errOut); code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	if errOut.String() != "lazybao: the terminal UI failed\n" {
+		t.Errorf("stderr = %q", errOut.String())
+	}
+}
+
+func TestExitCodeAfterQuit(t *testing.T) {
+	var errOut bytes.Buffer
+	if code := exitCode(ui.Safe(ui.New()), nil, &errOut); code != 0 || errOut.Len() != 0 {
+		t.Fatalf("exit code = %d, stderr = %q, want 0 and empty", code, errOut.String())
+	}
+}
+
+func TestScrubDebugEnv(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TEA_TRACE", dir+"/trace.log")
+	t.Setenv("TEA_DEBUG", "true")
+	scrubDebugEnv()
+	for _, k := range []string{"TEA_TRACE", "TEA_DEBUG"} {
+		if v, ok := os.LookupEnv(k); ok {
+			t.Errorf("%s = %q after scrubDebugEnv, want it unset", k, v)
+		}
+	}
+}
+
+func TestNewProgramScrubsDebugEnv(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TEA_TRACE", dir+"/trace.log")
+	t.Setenv("TEA_DEBUG", "true")
+	in, out := openDevNull(t), openDevNull(t)
+	if newProgram(ui.New(), in, out) == nil {
+		t.Fatal("newProgram returned nil")
+	}
+	for _, k := range []string{"TEA_TRACE", "TEA_DEBUG"} {
+		if v, ok := os.LookupEnv(k); ok {
+			t.Errorf("%s = %q after newProgram, want it unset", k, v)
+		}
+	}
+}
