@@ -6,10 +6,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/audunru/lazybao/internal/integration/seed"
 )
@@ -46,6 +48,16 @@ func currentVersions(t *testing.T) map[string]int {
 	return out
 }
 
+// TestNoOpenBaoEnv makes sure that no test can reach a real server through the variables of the
+// OpenBao client.
+func TestNoOpenBaoEnv(t *testing.T) {
+	for _, kv := range os.Environ() {
+		if name, _, _ := strings.Cut(kv, "="); strings.HasPrefix(name, "BAO_") || strings.HasPrefix(name, "VAULT_") {
+			t.Errorf("%s is set; run the tests with `make integration`, which removes it", name)
+		}
+	}
+}
+
 func TestSeedReadableByRoot(t *testing.T) {
 	Setup(t)
 	root := newClient(seed.RootToken)
@@ -79,6 +91,23 @@ func TestNarrowTokenReadsAndLists(t *testing.T) {
 		if !slices.Contains(list.Data.Keys, k) {
 			t.Errorf("list keys %v do not contain %q", list.Data.Keys, k)
 		}
+	}
+}
+
+// TestNarrowTokenLivesLong makes sure that the narrow token cannot expire during a run, also when
+// the server stays up between runs.
+func TestNarrowTokenLivesLong(t *testing.T) {
+	Setup(t)
+	var self struct {
+		Data struct {
+			TTL int `json:"ttl"`
+		} `json:"data"`
+	}
+	if _, err := newClient(seed.NarrowToken).do(t.Context(), http.MethodGet, "auth/token/lookup-self", nil, &self); err != nil {
+		t.Fatal(err)
+	}
+	if week := int((7 * 24 * time.Hour).Seconds()); self.Data.TTL < week {
+		t.Errorf("the narrow token TTL is %d s, want at least %d s", self.Data.TTL, week)
 	}
 }
 

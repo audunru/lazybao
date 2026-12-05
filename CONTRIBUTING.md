@@ -59,7 +59,13 @@ The tests use the address in `LAZYBAO_IT_ADDR` (default `http://127.0.0.1:18200`
 4. Log each error that lazybao code returns with `integration.LogErr(t, err)`, so that the leak
    scan reads its text.
 
-To add seed data, change `seed.Secrets()`. The leak scan finds the new values automatically.
+To add seed data, change `seed.Secrets()`. Use only `string`, `float64`, `bool`, `nil`, `[]any`
+and `map[string]any` values. The leak scan finds the new values automatically.
+
+Never write to a seed path. The tests of more than one package run at the same time against the
+same server, and the seed tests expect the seed data and versions as they are. A test that writes
+uses its own path under `secret/lazybao-test/app/write/`, with the test name and a random part in
+the path, for example `app/write/TestSaveSecret-<random>/db`. The narrow token can write there.
 
 ### The leak scan
 

@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+// TestSecretsShape checks the seed. Its messages never contain a seed value: the test also runs in
+// make integration, and the leak scan reads its output.
 func TestSecretsShape(t *testing.T) {
 	want := map[string]int{
 		"lazybao-test/app/db":           1,
@@ -41,22 +43,22 @@ func TestSecretsShape(t *testing.T) {
 
 	types := got["lazybao-test/app/types"].Versions[0]
 	if s, ok := types["string"].(string); !ok || len(s) < 8 {
-		t.Errorf("string = %#v, want a distinctive string", types["string"])
+		t.Errorf("string has the type %T, want a string of 8 characters or more", types["string"])
 	}
 	if types["number"] != float64(314159.265358) {
-		t.Errorf("number = %#v, want 314159.265358", types["number"])
+		t.Errorf("number is not float64(314159.265358)")
 	}
 	if types["boolean"] != true {
-		t.Errorf("boolean = %#v, want true", types["boolean"])
+		t.Errorf("boolean is not true")
 	}
 	if v, ok := types["null"]; !ok || v != nil {
-		t.Errorf("null = %#v (present %v), want nil", v, ok)
+		t.Errorf("null has the type %T (present %v), want nil", v, ok)
 	}
 	if a, ok := types["array"].([]any); !ok || len(a) != 2 {
-		t.Errorf("array = %#v, want 2 elements", types["array"])
+		t.Errorf("array has the type %T or the wrong length, want 2 elements", types["array"])
 	}
 	if o, ok := types["object"].(map[string]any); !ok || len(o) != 1 {
-		t.Errorf("object = %#v, want 1 key", types["object"])
+		t.Errorf("object has the type %T or the wrong length, want 1 key", types["object"])
 	}
 	ml, _ := types["multiline"].(string)
 	lines := strings.Split(ml, "\n")

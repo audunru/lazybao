@@ -150,7 +150,8 @@ func seedNarrowToken(ctx context.Context, c *client) error {
 	_, err := c.do(ctx, http.MethodPost, "auth/token/create", map[string]any{
 		"id":       seed.NarrowToken,
 		"policies": []string{seed.NarrowPolicy},
-		"ttl":      "1h",
+		// No ttl: the token gets the server default (768h in dev mode), so that it cannot expire
+		// during a run, also when the server stays up between runs.
 	}, nil)
 	if err == nil {
 		return nil
