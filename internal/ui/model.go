@@ -26,8 +26,10 @@ type tickMsg struct{}
 // tickEvery is how often the expiry text is refreshed.
 const tickEvery = 30 * time.Second
 
-func tick() tea.Cmd {
-	return tea.Tick(tickEvery, func(time.Time) tea.Msg { return tickMsg{} })
+// tick waits tickEvery, or less when the token expires before that.
+func tick(expiresAt time.Time) tea.Cmd {
+	d := min(tickEvery, max(time.Until(expiresAt), time.Millisecond))
+	return tea.Tick(d, func(time.Time) tea.Msg { return tickMsg{} })
 }
 
 // lookupMsg is the result of LookupSelf.
@@ -94,10 +96,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.expiresAt = time.Now().Add(msg.info.TTL)
-		return m, tick()
+		return m, tick(m.expiresAt)
 	case tickMsg:
-		// The new frame shows the time that is left now.
-		return m, tick()
+		if m.state != ready {
+			return m, nil
+		}
+		if time.Now().Before(m.expiresAt) {
+			// The new frame shows the time that is left now.
+			return m, tick(m.expiresAt)
+		}
+		// As in the web UI, an expired token sends the user back to the login screen.
+		m.client.SetToken("")
+		m.state, m.info, m.expiresAt = login, bao.TokenInfo{}, time.Time{}
+		m.errMsg = "The token has expired."
+		return m, nil
 	case tea.KeyPressMsg:
 		switch key := msg.String(); {
 		case key == "ctrl+c", key == "q" && m.state != login:

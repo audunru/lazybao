@@ -175,3 +175,16 @@ func TestStatusLineRemovesControlChars(t *testing.T) {
 		t.Error("a frame holds a control character from the server")
 	}
 }
+
+func TestExpiredTokenShowsLogin(t *testing.T) {
+	info := bao.TokenInfo{DisplayName: "short", Policies: []string{"default"}, TTL: 100 * time.Millisecond}
+	c := &fakeClient{addr: addr, token: "env", lookup: okLookup(info)}
+	tm, f := start(t, c)
+	f.waitFor(t, "token: short")
+	f.waitFor(t, "The token has expired.")
+	f.waitFor(t, "Token:")
+	finish(t, tm, ctrlC)
+	if c.HasToken() {
+		t.Error("the expired token is still set")
+	}
+}
