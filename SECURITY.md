@@ -23,11 +23,30 @@ Use GitHub private vulnerability reporting. Open the Security tab of this reposi
 
 ## Verify a release
 
-Each release binary and the container image have a GitHub build provenance attestation. Verify
-a downloaded file:
+Each release has a GitHub build provenance attestation for these subjects:
+
+| Subject | Where |
+|---|---|
+| Each archive, `lazybao_<version>_<os>_<arch>.tar.gz` | release assets |
+| Each SBOM, `lazybao_<version>_<os>_<arch>.tar.gz.sbom.json` | release assets |
+| The `lazybao` binary inside each archive | after you extract the archive |
+| The container image `ghcr.io/audunru/lazybao` | the registry |
+
+The archives and the SBOMs are the files in `checksums.txt`. The checksum file itself has no
+attestation.
+
+Verify an archive or an SBOM that you downloaded:
 
 ```sh
-gh attestation verify <file> --repo audunru/lazybao
+gh attestation verify lazybao_<version>_<os>_<arch>.tar.gz --repo audunru/lazybao
+gh attestation verify lazybao_<version>_<os>_<arch>.tar.gz.sbom.json --repo audunru/lazybao
+```
+
+Verify the binary after you extract the archive:
+
+```sh
+tar -xzf lazybao_<version>_<os>_<arch>.tar.gz lazybao
+gh attestation verify lazybao --repo audunru/lazybao
 ```
 
 Verify the image:
@@ -35,5 +54,3 @@ Verify the image:
 ```sh
 gh attestation verify oci://ghcr.io/audunru/lazybao:<version> --repo audunru/lazybao
 ```
-
-Each release also has a checksum file and SBOMs.
