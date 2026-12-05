@@ -16,6 +16,7 @@ jobs:
   release:
     name: release
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       # The release must be made with a PAT: a release made with GITHUB_TOKEN does not start
       # publish.yml.
