@@ -127,7 +127,8 @@ func TestNarrowTokenDenied(t *testing.T) {
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodGet, "sys/mounts"},
 		{http.MethodGet, "secret/data/lazybao-test/other/config"},
-		{http.MethodPatch, "secret/data/lazybao-test/app/db"},
+		// In the write area, not a seed path: if a later policy allows patch, no seed data changes.
+		{http.MethodPatch, "secret/data/lazybao-test/app/write/TestNarrowTokenDenied/patch"},
 	} {
 		status, err := narrow.do(t.Context(), tc.method, tc.path, map[string]any{"data": map[string]any{"k": "v"}}, nil)
 		LogErr(t, err)
