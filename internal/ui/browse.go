@@ -157,18 +157,20 @@ func (b browse) filterKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	case "esc":
 		b.filtering = false
 		b.filter.Blur()
-		b.filter.Reset()
-		b.scroll()
+		b.keep(b.filter.Reset)
 		return b, nil
 	}
 	return b.filterInput(msg)
 }
 
-// filterInput gives msg to the input and moves the cursor to the first match.
+// filterInput gives msg to the input. When the text changes, the cursor moves to the first match.
 func (b browse) filterInput(msg tea.Msg) (browse, tea.Cmd) {
 	var cmd tea.Cmd
+	before := b.filter.Value()
 	b.filter, cmd = b.filter.Update(msg)
-	b.cursor, b.offset = firstMatch(b.rows(), b.filter.Value()), 0
+	if v := b.filter.Value(); v != before && v != "" {
+		b.cursor, b.offset = firstMatch(b.rows(), v), 0
+	}
 	b.scroll()
 	return b, cmd
 }
@@ -349,6 +351,7 @@ func (b *browse) keep(change func()) {
 func (b *browse) scroll() {
 	n := len(b.rows())
 	b.cursor = max(min(b.cursor, n-1), 0)
+	b.offset = min(b.offset, max(n-b.window(), 0))
 	b.offset = max(min(b.offset, b.cursor), b.cursor-b.window()+1, 0)
 }
 
