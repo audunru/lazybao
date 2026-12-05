@@ -1,0 +1,228 @@
+package ui_test
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/audunru/lazybao/internal/bao"
+	"github.com/audunru/lazybao/internal/ui"
+)
+
+var (
+	keyJ = tea.KeyPressMsg{Code: 'j', Text: "j"}
+	keyK = tea.KeyPressMsg{Code: 'k', Text: "k"}
+	keyH = tea.KeyPressMsg{Code: 'h', Text: "h"}
+	keyL = tea.KeyPressMsg{Code: 'l', Text: "l"}
+)
+
+// browseClient is a logged-in fake with the given mounts and List results.
+func browseClient(mounts []string, list func(context.Context, string, string) ([]string, error)) *fakeClient {
+	return &fakeClient{
+		addr:   addr,
+		token:  "env",
+		lookup: okLookup(ciTok),
+		mounts: func(context.Context) ([]string, error) { return mounts, nil },
+		list:   list,
+	}
+}
+
+// listing gives the keys of each path of mount "secret"; other paths have no keys.
+func listing(keys map[string][]string) func(context.Context, string, string) ([]string, error) {
+	return func(_ context.Context, mount, path string) ([]string, error) {
+		if mount != "secret" {
+			return nil, nil
+		}
+		return keys[path], nil
+	}
+}
+
+func deniedList(context.Context, string, string) ([]string, error) {
+	return nil, &bao.Error{Kind: bao.Denied, Op: "list the secrets", Status: 403}
+}
+
+// waitCalls waits until List was called n times.
+func waitCalls(t *testing.T, c *fakeClient, n int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for len(c.listCalls()) < n && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := len(c.listCalls()); got < n {
+		t.Fatalf("List called %d times; want %d", got, n)
+	}
+}
+
+func TestMountsShowAfterLogin(t *testing.T) {
+	c := browseClient([]string{"secret", "team/kv"}, nil)
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	f.waitFor(t, "team/kv/")
+	finish(t, tm, keyQ)
+	if got := c.listCalls(); len(got) != 0 {
+		t.Errorf("listCalls = %q; want none", got)
+	}
+}
+
+func TestOptionMountsSkipDiscovery(t *testing.T) {
+	c := browseClient([]string{"other"}, nil)
+	tm, f := startWith(t, c, ui.Options{Mounts: []string{"secret"}})
+	f.waitFor(t, "secret/")
+	finish(t, tm, keyQ)
+	if n := c.mountCalls(); n != 0 {
+		t.Errorf("mountCalls = %d; want 0", n)
+	}
+}
+
+func TestMountsErrorShowsHint(t *testing.T) {
+	t.Run("denied", func(t *testing.T) {
+		c := browseClient(nil, nil)
+		c.mounts = func(context.Context) ([]string, error) {
+			return nil, &bao.Error{Kind: bao.Denied, Op: "list the mounts", Status: 403}
+		}
+		tm, f := start(t, c)
+		f.waitFor(t, "start lazybao with --mount")
+		finish(t, tm, keyQ)
+	})
+	t.Run("none", func(t *testing.T) {
+		tm, f := start(t, browseClient(nil, nil))
+		f.waitFor(t, "no KV v2 mounts found")
+		finish(t, tm, keyQ)
+	})
+}
+
+func TestOpenLoadsOnce(t *testing.T) {
+	c := browseClient([]string{"secret"}, listing(map[string][]string{"": {"app/", "db"}}))
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "app/")
+	f.waitFor(t, "db")
+	if got := c.listCalls(); !slices.Equal(got, []string{"secret/"}) {
+		t.Fatalf("listCalls = %q; want [secret/]", got)
+	}
+	tm.Send(keyH)
+	f.waitGone(t, "app/")
+	tm.Send(enter)
+	f.waitFor(t, "app/")
+	if got := c.listCalls(); !slices.Equal(got, []string{"secret/"}) {
+		t.Fatalf("listCalls = %q after open again; want [secret/]", got)
+	}
+	tm.Send(keyJ)
+	f.waitFor(t, "secret/app/") // the right panel shows the selected folder
+	tm.Send(keyL)
+	waitCalls(t, c, 2)
+	finish(t, tm, keyQ)
+	if got := c.listCalls(); !slices.Equal(got, []string{"secret/", "secret/app/"}) {
+		t.Errorf("listCalls = %q; want [secret/ secret/app/]", got)
+	}
+}
+
+func TestCloseMovesToParent(t *testing.T) {
+	c := browseClient([]string{"secret"}, listing(map[string][]string{"": {"app/", "db"}}))
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "db")
+	tm.Send(keyJ)
+	tm.Send(keyJ)
+	f.waitFor(t, "secret/db") // the right panel shows the selected secret
+	tm.Send(keyH)
+	f.waitFor(t, "> ▾ secret/") // the cursor is on the parent, which stays open
+	last := f.current()
+	finish(t, tm, keyQ)
+	if strings.Contains(last, "secret/db") {
+		t.Errorf("the right panel still shows secret/db:\n%s", last)
+	}
+}
+
+func TestDeniedLevel(t *testing.T) {
+	tm, f := start(t, browseClient([]string{"secret"}, deniedList))
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "permission denied · press g to open a path")
+	finish(t, tm, keyQ)
+}
+
+func TestEmptyLevel(t *testing.T) {
+	tm, f := start(t, browseClient([]string{"secret"}, nil))
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "no secrets")
+	finish(t, tm, keyQ)
+}
+
+func TestLateListAfterClose(t *testing.T) {
+	release := make(chan struct{})
+	c := browseClient([]string{"secret"}, func(context.Context, string, string) ([]string, error) {
+		<-release
+		return []string{"app/", "db"}, nil
+	})
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "loading…")
+	tm.Send(keyH)
+	f.waitGone(t, "loading…")
+	close(release)
+	time.Sleep(50 * time.Millisecond) // time for the late result to reach the model
+	tm.Send(enter)
+	f.waitFor(t, "app/")
+	finish(t, tm, keyQ)
+	if got := c.listCalls(); !slices.Equal(got, []string{"secret/"}) {
+		t.Errorf("listCalls = %q; want [secret/]", got)
+	}
+}
+
+func TestTreeCleansNames(t *testing.T) {
+	tm, f := start(t, browseClient([]string{"evil\x1b[2J"}, nil))
+	f.waitFor(t, "evil[2J/")
+	finish(t, tm, keyQ)
+	if f.anyContains("\x1b[2J") {
+		t.Error("a frame holds an escape sequence from the server")
+	}
+}
+
+func TestScrollKeepsCursorVisible(t *testing.T) {
+	keys := make([]string, 40)
+	for i := range keys {
+		keys[i] = fmt.Sprintf("s%02d", i)
+	}
+	tm, f := start(t, browseClient([]string{"secret"}, listing(map[string][]string{"": keys})))
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "s00")
+	tm.Send(keyJ)
+	f.waitFor(t, ">     s00") // the cursor row of s00 in the left panel
+	for range 39 {
+		tm.Send(keyJ)
+	}
+	f.waitFor(t, ">     s39")
+	if last := f.current(); strings.Contains(last, "s00") {
+		t.Errorf("the window did not scroll; s00 still shows:\n%s", last)
+	}
+	for range 39 {
+		tm.Send(keyK)
+	}
+	f.waitFor(t, ">     s00")
+	finish(t, tm, keyQ)
+}
+
+func TestRightPanelShowsPath(t *testing.T) {
+	c := browseClient([]string{"secret"}, listing(map[string][]string{"": {"app/"}, "app/": {"db"}}))
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "app/")
+	tm.Send(keyJ)
+	tm.Send(enter)
+	f.waitFor(t, "db")
+	tm.Send(keyJ)
+	f.waitFor(t, "secret/app/db")
+	finish(t, tm, keyQ)
+}

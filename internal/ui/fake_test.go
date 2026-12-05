@@ -16,10 +16,14 @@ import (
 type fakeClient struct {
 	addr   string
 	lookup func(ctx context.Context, token string) (bao.TokenInfo, error)
+	mounts func(ctx context.Context) ([]string, error)
+	list   func(ctx context.Context, mount, path string) ([]string, error)
 
-	mu    sync.Mutex
-	token string
-	calls []string // the token of each LookupSelf call
+	mu      sync.Mutex
+	token   string
+	calls   []string // the token of each LookupSelf call
+	nMounts int      // the number of ListMounts calls
+	listed  []string // mount + "/" + path of each List call
 }
 
 func (f *fakeClient) Address() string { return f.addr }
@@ -44,9 +48,37 @@ func (f *fakeClient) LookupSelf(ctx context.Context) (bao.TokenInfo, error) {
 	return f.lookup(ctx, token)
 }
 
-func (f *fakeClient) ListMounts(context.Context) ([]string, error) { return nil, nil }
+func (f *fakeClient) ListMounts(ctx context.Context) ([]string, error) {
+	f.mu.Lock()
+	f.nMounts++
+	f.mu.Unlock()
+	if f.mounts == nil {
+		return nil, nil
+	}
+	return f.mounts(ctx)
+}
 
-func (f *fakeClient) List(context.Context, string, string) ([]string, error) { return nil, nil }
+func (f *fakeClient) List(ctx context.Context, mount, path string) ([]string, error) {
+	f.mu.Lock()
+	f.listed = append(f.listed, mount+"/"+path)
+	f.mu.Unlock()
+	if f.list == nil {
+		return nil, nil
+	}
+	return f.list(ctx, mount, path)
+}
+
+func (f *fakeClient) mountCalls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.nMounts
+}
+
+func (f *fakeClient) listCalls() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.listed...)
+}
 
 func (f *fakeClient) lookups() []string {
 	f.mu.Lock()
@@ -105,6 +137,26 @@ func (f *frames) waitFor(t *testing.T, s string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	t.Fatalf("no frame contains %q; last frame:\n%s", s, f.last)
+}
+
+// waitGone waits until the last frame does not contain s.
+func (f *frames) waitGone(t *testing.T, s string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if !strings.Contains(f.current(), s) {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("the last frame still contains %q:\n%s", s, f.current())
+}
+
+// current returns the last frame.
+func (f *frames) current() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.last
 }
 
 // anyContains reports whether a frame contains s.

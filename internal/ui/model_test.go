@@ -42,7 +42,12 @@ func deniedLookup(context.Context, string) (bao.TokenInfo, error) {
 
 func start(t *testing.T, c *fakeClient) (*teatest.TestModel, *frames) {
 	t.Helper()
-	m, f := record(ui.New(c, ui.Options{}))
+	return startWith(t, c, ui.Options{})
+}
+
+func startWith(t *testing.T, c *fakeClient, opts ui.Options) (*teatest.TestModel, *frames) {
+	t.Helper()
+	m, f := record(ui.New(c, opts))
 	return teatest.NewTestModel(t, m, teatest.WithInitialTermSize(80, 24)), f
 }
 

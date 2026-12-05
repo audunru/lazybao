@@ -78,3 +78,38 @@ func TestExpiresAtUsesWallClock(t *testing.T) {
 		t.Errorf("expiresAt keeps a monotonic clock reading: %v", at)
 	}
 }
+
+func TestListError(t *testing.T) {
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{&bao.Error{Kind: bao.Denied, Status: 403}, "permission denied · press g to open a path"},
+		{&bao.Error{Kind: bao.Unreachable}, "OpenBao is not reachable"},
+		{&bao.Error{Kind: bao.Sealed, Status: 503}, "OpenBao is sealed"},
+		{&bao.Error{Kind: bao.Other, Status: 500}, "the request failed (status 500)"},
+		{&bao.Error{Kind: bao.Other}, "the request failed"},
+		{errors.New("SECRET-VALUE-123"), "the request failed"},
+	}
+	for _, c := range cases {
+		if got := listError(c.err); got != c.want {
+			t.Errorf("listError(%v) = %q; want %q", c.err, got, c.want)
+		}
+	}
+}
+
+func TestMountsError(t *testing.T) {
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{&bao.Error{Kind: bao.Denied, Status: 403}, "cannot list the mounts (permission denied) · start lazybao with --mount <name>"},
+		{&bao.Error{Kind: bao.Unreachable}, "cannot list the mounts (OpenBao is not reachable) · start lazybao with --mount <name>"},
+		{nil, "no KV v2 mounts found · start lazybao with --mount <name>"},
+	}
+	for _, c := range cases {
+		if got := mountsError(c.err); got != c.want {
+			t.Errorf("mountsError(%v) = %q; want %q", c.err, got, c.want)
+		}
+	}
+}

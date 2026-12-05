@@ -1,0 +1,262 @@
+package ui
+
+import (
+	"context"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"github.com/audunru/lazybao/internal/bao"
+)
+
+// mountsMsg is the result of ListMounts. gen is the login that asked for it.
+type mountsMsg struct {
+	gen    int
+	mounts []string
+	err    error
+}
+
+// listMsg is the result of List for a mount or a folder. gen is the login that asked for it.
+type listMsg struct {
+	gen         int
+	mount, path string
+	keys        []string
+	err         error
+}
+
+// browse is the screen of the ready state: the tree of mounts and paths on the left, the selected
+// path on the right.
+type browse struct {
+	client bao.Client
+	ctx    context.Context
+	gen    int
+	tree   *tree
+	// note is shown when the tree has no mounts: "loading…", or why there are none.
+	note    string
+	cursor  int // index in the visible rows
+	offset  int // the first visible row in the left panel
+	visible int // the number of rows that the left panel shows
+}
+
+// newBrowse makes the browse screen for login gen. With opts.Mounts it makes no request; else the
+// command lists the mounts.
+func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int) (browse, tea.Cmd) {
+	b := browse{client: c, ctx: ctx, gen: gen, tree: newTree(opts.Mounts), visible: 1}
+	if len(opts.Mounts) > 0 {
+		return b, nil
+	}
+	b.note = "loading…"
+	return b, func() tea.Msg {
+		mounts, err := c.ListMounts(ctx)
+		return mountsMsg{gen: gen, mounts: mounts, err: err}
+	}
+}
+
+// inputActive reports whether an input has focus, so that q is typed and does not quit.
+func (b browse) inputActive() bool { return false }
+
+func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		// The size of the browse area; the borders of the panels take 2 lines.
+		b.visible = max(msg.Height-2, 1)
+		b.scroll()
+	case mountsMsg:
+		if msg.gen != b.gen {
+			return b, nil
+		}
+		if msg.err != nil || len(msg.mounts) == 0 {
+			b.note = mountsError(msg.err)
+			return b, nil
+		}
+		b.tree, b.note = newTree(msg.mounts), ""
+	case listMsg:
+		if msg.gen != b.gen {
+			return b, nil
+		}
+		n := b.tree.find(msg.mount, msg.path)
+		if n == nil {
+			return b, nil
+		}
+		b.keep(func() {
+			if msg.err != nil {
+				// A new error keeps the children that are known.
+				n.state, n.errText = failed, listError(msg.err)
+				return
+			}
+			b.tree.merge(n, msg.keys)
+		})
+	case tea.KeyPressMsg:
+		return b.key(msg.String())
+	}
+	return b, nil
+}
+
+func (b browse) key(key string) (browse, tea.Cmd) {
+	rows := b.tree.rows("")
+	if len(rows) == 0 {
+		return b, nil
+	}
+	r := rows[b.cursor]
+	switch key {
+	case "j", "down":
+		b.cursor = min(b.cursor+1, len(rows)-1)
+	case "k", "up":
+		b.cursor = max(b.cursor-1, 0)
+	case "enter", "l", "right":
+		if r.n == nil || r.n.kind == secretKind || r.n.open {
+			return b, nil
+		}
+		r.n.open = true
+		if r.n.state == notLoaded || r.n.state == failed {
+			r.n.state = loading
+			return b, b.list(r.n)
+		}
+	case "h", "left":
+		if r.n != nil && r.n.kind != secretKind && r.n.open {
+			r.n.open = false
+			break
+		}
+		// A message row is right under its node; else go to the parent node.
+		parent := rows[max(b.cursor-1, 0)].n
+		if r.n != nil {
+			parent = r.n.parent
+		}
+		if i := index(rows, parent); i >= 0 {
+			b.cursor = i
+		}
+	}
+	b.scroll()
+	return b, nil
+}
+
+// list starts the LIST of n. The result goes to the node with the same mount and path, also when
+// the user closed it.
+func (b browse) list(n *node) tea.Cmd {
+	c, ctx, gen, mount, path := b.client, b.ctx, b.gen, n.mount, n.path
+	return func() tea.Msg {
+		keys, err := c.List(ctx, mount, path)
+		return listMsg{gen: gen, mount: mount, path: path, keys: keys, err: err}
+	}
+}
+
+// keep runs change and keeps the cursor on the same row when the rows above it change.
+func (b *browse) keep(change func()) {
+	rows := b.tree.rows("")
+	var sel *node
+	msgRow := false
+	if b.cursor < len(rows) {
+		sel, msgRow = rows[b.cursor].n, rows[b.cursor].n == nil
+		if msgRow && b.cursor > 0 {
+			sel = rows[b.cursor-1].n
+		}
+	}
+	change()
+	rows = b.tree.rows("")
+	if i := index(rows, sel); i >= 0 {
+		if msgRow && i+1 < len(rows) && rows[i+1].n == nil {
+			i++
+		}
+		b.cursor = i
+	}
+	b.scroll()
+}
+
+// scroll keeps the cursor in the rows and in the window of the left panel.
+func (b *browse) scroll() {
+	n := len(b.tree.rows(""))
+	b.cursor = max(min(b.cursor, n-1), 0)
+	b.offset = max(min(b.offset, b.cursor), b.cursor-b.visible+1, 0)
+}
+
+func index(rows []row, n *node) int {
+	if n == nil {
+		return -1
+	}
+	for i, r := range rows {
+		if r.n == n {
+			return i
+		}
+	}
+	return -1
+}
+
+// view renders the two panels in width × height.
+func (b browse) view(width, height int) string {
+	height = max(height, 3)
+	leftW := max(width/3, 24)
+	rightW := max(width-leftW, 4)
+	inner := height - 2
+	// MaxHeight cuts a right panel with wrapped lines, so that the screen keeps its size.
+	panel := lipgloss.NewStyle().Border(lipgloss.NormalBorder()).Height(height).MaxHeight(height)
+
+	rows := b.tree.rows("")
+	var left []string
+	var path, detail string
+	if len(rows) == 0 {
+		left, detail = []string{"  " + b.note}, b.note
+	}
+	top := max(min(b.offset, b.cursor), b.cursor-inner+1, 0)
+	for i := top; i < len(rows) && i < top+inner; i++ {
+		left = append(left, rowLine(rows[i], i == b.cursor))
+	}
+	if b.cursor < len(rows) {
+		path, detail = selected(rows, b.cursor)
+	}
+	// Each row is one line: a long row is cut, not wrapped.
+	l := lipgloss.NewStyle().MaxWidth(leftW - 2).Render(strings.Join(left, "\n"))
+	r := path
+	if path != "" && detail != "" {
+		r += "\n\n"
+	}
+	r += splitLong(detail, rightW-3)
+	return lipgloss.JoinHorizontal(lipgloss.Top,
+		panel.Width(leftW).Render(l), panel.Width(rightW).PaddingLeft(1).Render(r))
+}
+
+// rowLine is the text of a tree row: the cursor marker, the indent, the open marker and the name.
+func rowLine(r row, cursor bool) string {
+	cur := "  "
+	if cursor {
+		cur = "> "
+	}
+	indent := strings.Repeat("  ", r.depth)
+	if r.n == nil {
+		return cur + indent + "  " + clean(r.text)
+	}
+	marker := "  "
+	if r.n.kind != secretKind {
+		marker = "▸ "
+		if r.n.open {
+			marker = "▾ "
+		}
+	}
+	return cur + indent + marker + clean(r.n.label())
+}
+
+// selected gives the full path of the row at i and the message to show with it. A message row
+// gives the path of its node, which is the row above it.
+func selected(rows []row, i int) (path, detail string) {
+	n := rows[i].n
+	if n == nil {
+		detail = rows[i].text
+		if i == 0 {
+			return "", clean(detail)
+		}
+		n = rows[i-1].n
+	} else if n.state == failed {
+		detail = n.errText
+	}
+	path = n.mount + "/" + n.path
+	return clean(path), clean(detail)
+}
+
+// splitLong puts each " · " part of s on its own line when s is wider than width, so that a hint
+// is not broken in the middle.
+func splitLong(s string, width int) string {
+	if lipgloss.Width(s) <= width {
+		return s
+	}
+	return strings.ReplaceAll(s, " · ", "\n")
+}

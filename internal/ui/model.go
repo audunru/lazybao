@@ -60,6 +60,11 @@ type model struct {
 	// ctx ends the running request when the user quits.
 	ctx    context.Context
 	cancel context.CancelFunc
+	// width and height are the window size.
+	width, height int
+	browse        browse
+	// gen counts the logins; a result of the browse screen of an earlier login is dropped.
+	gen int
 }
 
 // Options are the settings of the UI.
@@ -80,7 +85,7 @@ func New(c bao.Client, opts Options) tea.Model {
 	in.KeyMap.Paste.SetEnabled(false)
 	in.Focus()
 	ctx, cancel := context.WithCancel(context.Background())
-	m := model{client: c, opts: opts, state: login, input: in, ctx: ctx, cancel: cancel}
+	m := model{client: c, opts: opts, state: login, input: in, ctx: ctx, cancel: cancel, width: 80, height: 24}
 	if c.HasToken() {
 		m.state = connecting
 	}
@@ -116,12 +121,27 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.state, m.info, m.errMsg = ready, msg.info, ""
+		var load tea.Cmd
+		if !msg.recheck {
+			// A new login makes the tree again; the check at expiry keeps it.
+			m.gen++
+			m.browse, load = newBrowse(m.ctx, m.client, m.opts, m.gen)
+			m.browse, _ = m.browse.update(m.browseSize())
+		}
 		if msg.info.NoExpiry {
 			m.expiresAt = time.Time{}
-			return m, nil
+			return m, load
 		}
 		m.expiresAt = expiresAt(time.Now(), msg.info.TTL)
-		return m, tick(m.expiresAt)
+		return m, tea.Batch(load, tick(m.expiresAt))
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		if m.state == ready {
+			var cmd tea.Cmd
+			m.browse, cmd = m.browse.update(m.browseSize())
+			return m, cmd
+		}
+		return m, nil
 	case tickMsg:
 		if m.state != ready {
 			return m, nil
@@ -135,7 +155,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.lookup()
 	case tea.KeyPressMsg:
 		switch key := msg.String(); {
-		case key == "ctrl+c", key == "q" && m.state != login:
+		case key == "ctrl+c", key == "q" && m.state == connecting,
+			key == "q" && m.state == ready && !m.browse.inputActive():
 			m.cancel()
 			return m, tea.Quit
 		case key == "enter" && m.state == login:
@@ -154,7 +175,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.input, cmd = m.input.Update(msg)
 		return m, cmd
 	}
+	if m.state == ready {
+		var cmd tea.Cmd
+		m.browse, cmd = m.browse.update(msg)
+		return m, cmd
+	}
 	return m, nil
+}
+
+// browseSize is the size of the browse area: the window without the status line and the key help.
+func (m model) browseSize() tea.WindowSizeMsg {
+	return tea.WindowSizeMsg{Width: m.width, Height: m.height - 2}
 }
 
 func (m model) View() tea.View {
@@ -170,7 +201,9 @@ func (m model) View() tea.View {
 		}
 		b.WriteString("enter log in · ctrl+c quit\n")
 	case ready:
-		b.WriteString(statusLine(m.info, m.expiresAt, time.Now()) + "\n\nq quit\n")
+		size := m.browseSize()
+		b.WriteString(statusLine(m.info, m.expiresAt, time.Now()) + "\n" + m.browse.view(size.Width, size.Height) +
+			"\nj/k move · enter open · h close · / filter · g go to path · q quit")
 	}
 	return tea.NewView(b.String())
 }
