@@ -226,3 +226,20 @@ func TestRightPanelShowsPath(t *testing.T) {
 	f.waitFor(t, "secret/app/db")
 	finish(t, tm, keyQ)
 }
+
+func TestTreePanelTitle(t *testing.T) {
+	tm, f := start(t, browseClient([]string{"secret"}, nil))
+	f.waitFor(t, "┌ secrets ")
+	finish(t, tm, keyQ)
+}
+
+func TestLongMessageRowIsCut(t *testing.T) {
+	tm, f := start(t, browseClient([]string{"secret"}, deniedList))
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	// The left panel cuts the row and marks it; the right panel shows the full text, because the
+	// cursor is on secret/.
+	f.waitFor(t, "      permission denied…│")
+	f.waitFor(t, "permission denied · press g to open a path")
+	finish(t, tm, keyQ)
+}

@@ -204,15 +204,50 @@ func (b browse) view(width, height int) string {
 	if b.cursor < len(rows) {
 		path, detail = selected(rows, b.cursor)
 	}
-	// Each row is one line: a long row is cut, not wrapped.
-	l := lipgloss.NewStyle().MaxWidth(leftW - 2).Render(strings.Join(left, "\n"))
 	r := path
 	if path != "" && detail != "" {
 		r += "\n\n"
 	}
 	r += splitLong(detail, rightW-3)
 	return lipgloss.JoinHorizontal(lipgloss.Top,
-		panel.Width(leftW).Render(l), panel.Width(rightW).PaddingLeft(1).Render(r))
+		treePanel("secrets", left, leftW, height), panel.Width(rightW).PaddingLeft(1).Render(r))
+}
+
+// treePanel renders the left panel with title in its top border. Lip Gloss has no border titles,
+// so the top border is drawn here.
+//
+// Each row stays one line, and a row that does not fit is cut and ends in "…". The design shows a
+// long message row past the panel edge; a terminal cannot do that, and wrapped rows would break
+// the scroll model (one row per line). The right panel shows the full message of the selected
+// node.
+func treePanel(title string, lines []string, width, height int) string {
+	inner := width - 2
+	for i, l := range lines {
+		lines[i] = cut(l, inner)
+	}
+	title = cut(" "+title+" ", inner)
+	head := "┌" + title + strings.Repeat("─", inner-lipgloss.Width(title)) + "┐"
+	body := lipgloss.NewStyle().Border(lipgloss.NormalBorder(), false, true, true).
+		Width(width).Height(height - 1).MaxHeight(height - 1).Render(strings.Join(lines, "\n"))
+	return head + "\n" + body
+}
+
+// cut shortens s to width cells; a cut text ends in "…".
+func cut(s string, width int) string {
+	if lipgloss.Width(s) <= width {
+		return s
+	}
+	var b strings.Builder
+	n := 0
+	for _, r := range s {
+		w := lipgloss.Width(string(r))
+		if n+w > width-1 {
+			break
+		}
+		b.WriteRune(r)
+		n += w
+	}
+	return b.String() + "…"
 }
 
 // rowLine is the text of a tree row: the cursor marker, the indent, the open marker and the name.
