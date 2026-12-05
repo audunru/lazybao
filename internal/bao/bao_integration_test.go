@@ -27,6 +27,17 @@ func login(t *testing.T, addr, token string) (bao.TokenInfo, error) {
 	return info, err
 }
 
+func connect(t *testing.T, token string) bao.Client {
+	t.Helper()
+	integration.Setup(t)
+	c, err := bao.New(bao.Config{Address: integration.Addr(), Token: token})
+	if err != nil {
+		integration.LogErr(t, err)
+		t.Fatal("bao.New failed")
+	}
+	return c
+}
+
 func wantKind(t *testing.T, err error, kind bao.Kind) {
 	t.Helper()
 	var be *bao.Error
@@ -69,4 +80,51 @@ func TestLoginUnreachable(t *testing.T) {
 	_ = l.Close()
 	_, err = login(t, addr, seed.RootToken)
 	wantKind(t, err, bao.Unreachable)
+}
+
+func TestListMountsRootAndNarrow(t *testing.T) {
+	for _, token := range []string{seed.RootToken, seed.NarrowToken} {
+		mounts, err := connect(t, token).ListMounts(context.Background())
+		integration.LogErr(t, err)
+		if err != nil {
+			t.Fatal("ListMounts failed")
+		}
+		if !slices.Contains(mounts, "secret") {
+			t.Errorf("mounts = %v; want secret in them", mounts)
+		}
+	}
+}
+
+func TestListRoot(t *testing.T) {
+	c := connect(t, seed.RootToken)
+	keys, err := c.List(context.Background(), "secret", "lazybao-test/")
+	integration.LogErr(t, err)
+	if err != nil {
+		t.Fatal("List failed")
+	}
+	if !slices.Equal(keys, []string{"app/", "other/"}) {
+		t.Errorf("keys = %v", keys)
+	}
+	keys, err = c.List(context.Background(), "secret", "lazybao-test/nothere/")
+	integration.LogErr(t, err)
+	if err != nil || keys != nil {
+		t.Errorf("List of a missing path = %v, %v; want nil, nil", keys, err)
+	}
+}
+
+func TestListNarrow(t *testing.T) {
+	c := connect(t, seed.NarrowToken)
+	keys, err := c.List(context.Background(), "secret", "lazybao-test/app/")
+	integration.LogErr(t, err)
+	if err != nil {
+		t.Fatal("List failed")
+	}
+	if !slices.Equal(keys, []string{"api/", "db", "types", "versioned"}) {
+		t.Errorf("keys = %v", keys)
+	}
+	for _, path := range []string{"", "lazybao-test/"} {
+		_, err = c.List(context.Background(), "secret", path)
+		integration.LogErr(t, err)
+		wantKind(t, err, bao.Denied)
+	}
 }

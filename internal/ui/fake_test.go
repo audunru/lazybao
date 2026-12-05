@@ -44,6 +44,10 @@ func (f *fakeClient) LookupSelf(ctx context.Context) (bao.TokenInfo, error) {
 	return f.lookup(ctx, token)
 }
 
+func (f *fakeClient) ListMounts(context.Context) ([]string, error) { return nil, nil }
+
+func (f *fakeClient) List(context.Context, string, string) ([]string, error) { return nil, nil }
+
 func (f *fakeClient) lookups() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()

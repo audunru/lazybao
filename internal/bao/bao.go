@@ -4,6 +4,8 @@ package bao
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/openbao/openbao/api/v2"
@@ -19,6 +21,12 @@ type Client interface {
 	SetToken(token string)
 	// LookupSelf returns the facts about the token (auth/token/lookup-self).
 	LookupSelf(ctx context.Context) (TokenInfo, error)
+	// ListMounts returns the names of the KV v2 mounts that the token can see, sorted, without a
+	// trailing slash (sys/internal/ui/mounts).
+	ListMounts(ctx context.Context) ([]string, error)
+	// List returns the keys at <mount>/metadata/<path>. path is "" or ends in "/". A key that
+	// ends in "/" is a folder. A path with no keys gives nil, nil.
+	List(ctx context.Context, mount, path string) ([]string, error)
 }
 
 // TokenInfo holds the facts about a token that the status line shows. It never holds the token.
@@ -108,4 +116,53 @@ func (c *client) LookupSelf(ctx context.Context) (TokenInfo, error) {
 	// ttl 0, but it still has an expire_time.
 	noExpiry := ttl == 0 && s.Data["expire_time"] == nil
 	return TokenInfo{DisplayName: name, Policies: policies, TTL: ttl, NoExpiry: noExpiry}, nil
+}
+
+func (c *client) ListMounts(ctx context.Context) ([]string, error) {
+	const op = "list the mounts"
+	s, err := c.api.Logical().ReadWithContext(ctx, "sys/internal/ui/mounts")
+	if err != nil {
+		return nil, classify(ctx, c.api, op, err)
+	}
+	if s == nil || s.Data == nil {
+		return nil, &Error{Kind: Other, Op: op}
+	}
+	all, ok := s.Data["secret"].(map[string]any)
+	if !ok {
+		return nil, &Error{Kind: Other, Op: op}
+	}
+	var mounts []string
+	for name, v := range all {
+		m, _ := v.(map[string]any)
+		opts, _ := m["options"].(map[string]any)
+		if m["type"] == "kv" && opts["version"] == "2" {
+			mounts = append(mounts, strings.TrimSuffix(name, "/"))
+		}
+	}
+	slices.Sort(mounts)
+	return mounts, nil
+}
+
+func (c *client) List(ctx context.Context, mount, path string) ([]string, error) {
+	const op = "list the secrets"
+	s, err := c.api.Logical().ListWithContext(ctx, mount+"/metadata/"+path)
+	if err != nil {
+		return nil, classify(ctx, c.api, op, err)
+	}
+	if s == nil {
+		return nil, nil
+	}
+	raw, ok := s.Data["keys"].([]any)
+	if !ok {
+		return nil, &Error{Kind: Other, Op: op}
+	}
+	keys := make([]string, 0, len(raw))
+	for _, k := range raw {
+		key, ok := k.(string)
+		if !ok {
+			return nil, &Error{Kind: Other, Op: op}
+		}
+		keys = append(keys, key)
+	}
+	return keys, nil
 }
