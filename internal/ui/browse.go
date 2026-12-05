@@ -163,16 +163,24 @@ func (b browse) filterKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	return b.filterInput(msg)
 }
 
-// filterInput gives msg to the input. When the text changes, the cursor moves to the first match.
+// filterInput gives msg to the input. The cursor stays on its node. When the text changes and
+// the node of the cursor does not match the new text, the cursor moves to the first match.
 func (b browse) filterInput(msg tea.Msg) (browse, tea.Cmd) {
 	var cmd tea.Cmd
 	before := b.filter.Value()
-	b.filter, cmd = b.filter.Update(msg)
-	if v := b.filter.Value(); v != before && v != "" {
+	b.keep(func() { b.filter, cmd = b.filter.Update(msg) })
+	if v := b.filter.Value(); v != before && v != "" && !b.cursorMatches(v) {
 		b.cursor, b.offset = firstMatch(b.rows(), v), 0
 	}
 	b.scroll()
 	return b, cmd
+}
+
+// cursorMatches reports whether the row of the cursor is a node whose own name matches filter.
+func (b browse) cursorMatches(filter string) bool {
+	rows := b.rows()
+	return b.cursor < len(rows) && rows[b.cursor].n != nil &&
+		strings.Contains(strings.ToLower(rows[b.cursor].n.name), strings.ToLower(filter))
 }
 
 // firstMatch is the index of the first row whose own name matches the filter, else 0.
@@ -292,6 +300,10 @@ func (b browse) goEnter() (browse, tea.Cmd) {
 			b.goErr = "unknown mount"
 		}
 		return b, nil
+	}
+	// A known folder typed without its trailing "/" is the folder, as LIST keys end in "/".
+	if path != "" && !strings.HasSuffix(path, "/") && b.tree.find(mount, path+"/") != nil {
+		path += "/"
 	}
 	b.going = false
 	b.goTo.Blur()

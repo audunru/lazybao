@@ -518,3 +518,32 @@ func TestGoToNarrowThenReopenParent(t *testing.T) {
 	}
 	finish(t, tm, keyQ)
 }
+
+func TestFilterBackspaceKeepsCursor(t *testing.T) {
+	_, tm, f, done := openApp(t)
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
+	typeText(tm, "ty")
+	f.waitFor(t, ">       types")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	f.waitFor(t, "db")
+	if last := f.current(); !strings.Contains(last, ">       types") {
+		t.Errorf("an empty filter moved the cursor to another row:\n%s", last)
+	}
+	tm.Send(keyEsc)
+	done()
+}
+
+func TestGoToFolderWithoutSlash(t *testing.T) {
+	c, tm, f, done := openApp(t)
+	tm.Send(keyH) // close app/
+	f.waitGone(t, "types")
+	goTo(tm, "secret/app")
+	tm.Send(enter)
+	f.waitFor(t, ">   ▾ app/")
+	f.waitFor(t, "types")
+	done()
+	if got := c.listCalls(); len(got) != 2 {
+		t.Errorf("listCalls = %q; want the two LISTs of openApp only", got)
+	}
+}
