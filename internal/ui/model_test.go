@@ -34,7 +34,7 @@ func TestQuitWithCtrlC(t *testing.T) {
 	quitWith(t, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 }
 
-func TestViewZeroSize(t *testing.T) {
+func TestViewZeroSize(_ *testing.T) {
 	m, _ := ui.New().Update(tea.WindowSizeMsg{Width: 0, Height: 0})
 	_ = m.View()
 }
