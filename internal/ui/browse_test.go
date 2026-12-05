@@ -188,6 +188,36 @@ func TestTreeCleansNames(t *testing.T) {
 	}
 }
 
+func TestTreeCleansKeys(t *testing.T) {
+	tm, f := start(t, browseClient([]string{"secret"}, listing(map[string][]string{"": {"bad\x1b[2Jkey"}})))
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "bad[2Jkey")
+	finish(t, tm, keyQ)
+	if f.anyContains("\x1b[2J") {
+		t.Error("a frame holds an escape sequence from a key")
+	}
+}
+
+func TestResizeShowsHiddenRows(t *testing.T) {
+	keys := make([]string, 40)
+	for i := range keys {
+		keys[i] = fmt.Sprintf("s%02d", i)
+	}
+	tm, f := start(t, browseClient([]string{"secret"}, listing(map[string][]string{"": keys})))
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "s00")
+	for range 40 {
+		tm.Send(keyJ)
+	}
+	f.waitFor(t, ">     s39")
+	f.waitGone(t, "s00")
+	tm.Send(tea.WindowSizeMsg{Width: 80, Height: 60})
+	f.waitFor(t, "s00")
+	finish(t, tm, keyQ)
+}
+
 func TestScrollKeepsCursorVisible(t *testing.T) {
 	keys := make([]string, 40)
 	for i := range keys {
@@ -290,6 +320,54 @@ func TestFilterEscClears(t *testing.T) {
 	tm.Send(keyEsc)
 	f.waitFor(t, "types")
 	f.waitFor(t, "┌ secrets ")
+	done()
+}
+
+func TestFilterEscKeepsCursorNode(t *testing.T) {
+	_, tm, f, done := openApp(t)
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
+	typeText(tm, "types")
+	f.waitGone(t, "db")
+	f.waitFor(t, ">       types") // the cursor is on types
+	tm.Send(keyEsc)
+	f.waitFor(t, "db")
+	f.waitFor(t, ">       types") // and stays on types
+	done()
+}
+
+func TestFilterArrowKeepsCursor(t *testing.T) {
+	_, tm, f, done := openApp(t)
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
+	typeText(tm, "ty")
+	f.waitFor(t, ">       types")
+	tm.Send(enter)
+	tm.Send(keyK) // from types to app/
+	f.waitFor(t, ">   ▾ app/")
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
+	f.waitFor(t, "enter keep")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyLeft})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyRight})
+	tm.Send(enter)
+	f.waitFor(t, "q quit")
+	if last := f.current(); !strings.Contains(last, ">   ▾ app/") {
+		t.Errorf("the arrow keys moved the cursor:\n%s", last)
+	}
+	done()
+}
+
+func TestHelpLineWhileInputHasFocus(t *testing.T) {
+	_, tm, f, done := openApp(t)
+	f.waitFor(t, "q quit")
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
+	f.waitFor(t, "enter keep · esc clear · ctrl+c quit")
+	f.waitGone(t, "q quit")
+	tm.Send(keyEsc)
+	f.waitFor(t, "q quit")
+	tm.Send(keyG)
+	f.waitFor(t, "enter ok · esc cancel · ctrl+c quit")
+	f.waitGone(t, "q quit")
+	tm.Send(keyEsc)
+	f.waitFor(t, "q quit")
 	done()
 }
 
@@ -434,7 +512,9 @@ func TestGoToNarrowThenReopenParent(t *testing.T) {
 	f.waitGone(t, "db")
 	tm.Send(enter)
 	waitCalls(t, c, 3)
-	f.waitFor(t, "permission denied")
-	f.waitFor(t, "app/")
+	f.waitCount(t, "permission denied", 2) // the mount and x/ both show the error
+	if last := f.current(); !strings.Contains(last, "app/") {
+		t.Errorf("the error of x/ dropped its children:\n%s", last)
+	}
 	finish(t, tm, keyQ)
 }

@@ -139,6 +139,19 @@ func (f *frames) waitFor(t *testing.T, s string) {
 	t.Fatalf("no frame contains %q; last frame:\n%s", s, f.last)
 }
 
+// waitCount waits until the last frame contains s at least n times.
+func (f *frames) waitCount(t *testing.T, s string, n int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Count(f.current(), s) >= n {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("the last frame holds %q fewer than %d times:\n%s", s, n, f.current())
+}
+
 // waitGone waits until the last frame does not contain s.
 func (f *frames) waitGone(t *testing.T, s string) {
 	t.Helper()
