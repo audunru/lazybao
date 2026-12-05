@@ -57,16 +57,27 @@ func (n *node) child(name string) *node {
 	return nil
 }
 
-// add adds a child for a LIST key or a path segment. A key that ends in "/" is a folder.
+// add adds a child for a path segment and keeps the children sorted.
 func (n *node) add(key string, open bool) *node {
+	c := n.appendChild(key, open)
+	n.sortChildren()
+	return c
+}
+
+// appendChild adds a child for a LIST key or a path segment, unsorted. A key that ends in "/" is
+// a folder.
+func (n *node) appendChild(key string, open bool) *node {
 	c := &node{name: key, kind: secretKind, mount: n.mount, path: n.path + key, parent: n}
 	if strings.HasSuffix(key, "/") {
 		c.kind = folderKind
 		c.open = open
 	}
 	n.children = append(n.children, c)
-	slices.SortFunc(n.children, func(a, b *node) int { return cmp.Compare(a.name, b.name) })
 	return c
+}
+
+func (n *node) sortChildren() {
+	slices.SortFunc(n.children, func(a, b *node) int { return cmp.Compare(a.name, b.name) })
 }
 
 // row is one visible line of the tree: a node, or a message under a node when n is nil.
@@ -137,11 +148,17 @@ func (t *tree) merge(n *node, keys []string) {
 	n.state = loaded
 	n.empty = len(keys) == 0
 	n.errText = ""
+	known := make(map[string]bool, len(n.children)+len(keys))
+	for _, c := range n.children {
+		known[c.name] = true
+	}
 	for _, k := range keys {
-		if n.child(k) == nil {
-			n.add(k, false)
+		if !known[k] {
+			known[k] = true
+			n.appendChild(k, false)
 		}
 	}
+	n.sortChildren()
 }
 
 // find gives the node for a path inside a mount, or nil when the tree does not know it.
@@ -174,9 +191,11 @@ func (t *tree) ensure(mount, path string) *node {
 }
 
 // splitPath splits a full path such as "team/kv/a/" into the longest known mount that matches at
-// a "/" boundary and the path inside it. It refuses an unknown mount, empty segments and "." or
-// ".." segments.
+// a "/" boundary and the path inside it. Leading "/" characters are ignored, and a path of only
+// "/" characters after the mount is the mount root. It refuses an unknown mount, other empty
+// segments and "." or ".." segments.
 func (t *tree) splitPath(full string) (mount, path string, ok bool) {
+	full = strings.TrimLeft(full, "/")
 	for _, m := range t.mounts {
 		if (full == m.name || strings.HasPrefix(full, m.name+"/")) && len(m.name) > len(mount) {
 			mount = m.name
@@ -185,8 +204,13 @@ func (t *tree) splitPath(full string) (mount, path string, ok bool) {
 	if mount == "" {
 		return "", "", false
 	}
-	path = strings.TrimPrefix(strings.TrimPrefix(full, mount), "/")
+	path = strings.TrimPrefix(full, mount)
+	if strings.Trim(path, "/") == "" {
+		return mount, "", true
+	}
+	path = strings.TrimPrefix(path, "/")
 	for _, s := range segments(path) {
+		// SplitAfter gives an empty segment as "/".
 		if s == "/" || s == "./" || s == "../" || s == "." || s == ".." {
 			return "", "", false
 		}

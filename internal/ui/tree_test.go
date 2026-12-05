@@ -92,6 +92,25 @@ func TestMergeKeepsKnownChildren(t *testing.T) {
 	}
 }
 
+func TestMergeOverlap(t *testing.T) {
+	tr := newTree([]string{"secret"})
+	s := tr.find("secret", "")
+	b := tr.ensure("secret", "b/")
+	tr.ensure("secret", "d")
+	tr.merge(s, []string{"e", "b/", "a", "d", "c/", "a"})
+
+	var names []string
+	for _, c := range s.children {
+		names = append(names, c.name)
+	}
+	if want := []string{"a", "b/", "c/", "d", "e"}; !slices.Equal(names, want) {
+		t.Errorf("children = %q; want %q", names, want)
+	}
+	if tr.find("secret", "b/") != b {
+		t.Errorf("b/ is a new node after merge")
+	}
+}
+
 func TestEnsureSecret(t *testing.T) {
 	tr := newTree([]string{"secret"})
 	db := tr.ensure("secret", "a/b/db")
@@ -139,6 +158,11 @@ func TestSplitPath(t *testing.T) {
 		{"secret/../a", "", "", false},
 		{"secret/./a", "", "", false},
 		{"secret/a/..", "", "", false},
+		{"/secret/a", "secret", "a", true},
+		{"secret//", "secret", "", true},
+		{"secret///", "secret", "", true},
+		{"//", "", "", false},
+		{"/", "", "", false},
 	}
 	for _, c := range cases {
 		mount, path, ok := tr.splitPath(c.full)
