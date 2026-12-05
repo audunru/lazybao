@@ -19,6 +19,8 @@ func errorMessage(err error, addr string) string {
 		return fmt.Sprintf("Cannot reach OpenBao at %s.", addr)
 	case bao.Sealed:
 		return "OpenBao is sealed."
+	case bao.Untrusted:
+		return fmt.Sprintf("The TLS certificate of OpenBao at %s is not trusted. Check BAO_CACERT.", addr)
 	case bao.Denied:
 		return "The token is not valid, has expired, or has no permission to look itself up."
 	}

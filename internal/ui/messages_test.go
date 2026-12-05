@@ -16,6 +16,7 @@ func TestErrorMessage(t *testing.T) {
 	}{
 		{&bao.Error{Kind: bao.Unreachable}, "Cannot reach OpenBao at http://bao.test:8200."},
 		{&bao.Error{Kind: bao.Sealed, Status: 503}, "OpenBao is sealed."},
+		{&bao.Error{Kind: bao.Untrusted}, "The TLS certificate of OpenBao at http://bao.test:8200 is not trusted. Check BAO_CACERT."},
 		{&bao.Error{Kind: bao.Denied, Status: 403}, "The token is not valid, has expired, or has no permission to look itself up."},
 		{&bao.Error{Kind: bao.Other, Status: 500}, "OpenBao returned status 500."},
 		{errors.New("SECRET-VALUE-123"), "The request failed."},

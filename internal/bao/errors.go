@@ -2,9 +2,12 @@ package bao
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 
 	"github.com/openbao/openbao/api/v2"
 )
@@ -22,6 +25,7 @@ const (
 	Unreachable             // no HTTP response
 	Sealed                  // OpenBao is sealed
 	Denied                  // 401 or 403: the token is not valid, has expired or has no permission
+	Untrusted               // the TLS certificate of the server is not trusted
 )
 
 func (k Kind) String() string {
@@ -32,6 +36,8 @@ func (k Kind) String() string {
 		return "OpenBao is sealed"
 	case Denied:
 		return "permission denied"
+	case Untrusted:
+		return "the TLS certificate of OpenBao is not trusted"
 	default:
 		return "the request failed"
 	}
@@ -56,9 +62,17 @@ func (e *Error) Error() string {
 // classify turns a client error into an *Error. It reads only the status code of the client
 // error, never its messages: they can hold the response body.
 func classify(ctx context.Context, c *api.Client, op string, err error) error {
+	if untrusted(err) {
+		return &Error{Kind: Untrusted, Op: op}
+	}
 	var re *api.ResponseError
 	if !errors.As(err, &re) {
-		return &Error{Kind: Unreachable, Op: op}
+		// A *url.Error is a failed HTTP request. Other errors come before the request, for
+		// example a token that the client refuses: they are not a network failure.
+		if errors.As(err, new(*url.Error)) {
+			return &Error{Kind: Unreachable, Op: op}
+		}
+		return &Error{Kind: Other, Op: op}
 	}
 	switch re.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
@@ -69,4 +83,16 @@ func classify(ctx context.Context, c *api.Client, op string, err error) error {
 		}
 	}
 	return &Error{Kind: Other, Op: op, Status: re.StatusCode}
+}
+
+// untrusted reports whether err is a failed check of the server's TLS certificate.
+func untrusted(err error) bool {
+	var (
+		verify    *tls.CertificateVerificationError
+		authority x509.UnknownAuthorityError
+		hostname  x509.HostnameError
+		invalid   x509.CertificateInvalidError
+	)
+	return errors.As(err, &verify) || errors.As(err, &authority) || errors.As(err, &hostname) ||
+		errors.As(err, &invalid)
 }

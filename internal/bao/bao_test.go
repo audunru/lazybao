@@ -161,6 +161,20 @@ func TestLookupSelfUnreachable(t *testing.T) {
 	wantKind(t, err, Unreachable, 0)
 }
 
+func TestLookupSelfUntrustedCert(t *testing.T) {
+	srv := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(srv.Close)
+	_, err := lookup(t, srv.URL, tok)
+	wantKind(t, err, Untrusted, 0)
+}
+
+func TestLookupSelfTokenNotPrintable(t *testing.T) {
+	// The client refuses such a token before it sends a request: that is not a network failure.
+	srv := server(t, reply(200, "application/json", `{"data":{}}`), false)
+	_, err := lookup(t, srv.URL, "tok\rcarriage")
+	wantKind(t, err, Other, 0)
+}
+
 func TestNewIgnoresEnvToken(t *testing.T) {
 	t.Setenv("BAO_TOKEN", tok)
 	var got string
@@ -199,6 +213,7 @@ func TestErrorText(t *testing.T) {
 	}{
 		{&Error{Kind: Sealed, Op: "look up the token", Status: 503}, "look up the token: OpenBao is sealed (status 503)"},
 		{&Error{Kind: Unreachable, Op: "look up the token"}, "look up the token: OpenBao is not reachable"},
+		{&Error{Kind: Untrusted, Op: "look up the token"}, "look up the token: the TLS certificate of OpenBao is not trusted"},
 	}
 	for _, c := range cases {
 		if got := c.err.Error(); got != c.want {
