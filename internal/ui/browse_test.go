@@ -243,3 +243,80 @@ func TestLongMessageRowIsCut(t *testing.T) {
 	f.waitFor(t, "permission denied · press g to open a path")
 	finish(t, tm, keyQ)
 }
+
+var keyEsc = tea.KeyPressMsg{Code: tea.KeyEscape}
+
+// typeText sends each rune of s as a key press.
+func typeText(tm interface{ Send(tea.Msg) }, s string) {
+	for _, r := range s {
+		tm.Send(tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+}
+
+// openApp opens secret/ and app/ (keys db, types) and puts the cursor on secret/.
+func openApp(t *testing.T) (*fakeClient, interface{ Send(tea.Msg) }, *frames, func()) {
+	t.Helper()
+	c := browseClient([]string{"secret"}, listing(map[string][]string{"": {"app/", "other"}, "app/": {"db", "types"}}))
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "app/")
+	tm.Send(keyJ)
+	tm.Send(enter)
+	f.waitFor(t, "types")
+	return c, tm, f, func() { finish(t, tm, keyQ) }
+}
+
+func TestFilterKeepsParents(t *testing.T) {
+	_, tm, f, done := openApp(t)
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
+	typeText(tm, "db")
+	tm.Send(enter)
+	f.waitGone(t, "types")
+	f.waitFor(t, "app/")
+	f.waitFor(t, "┌ secrets /db ")
+	if last := f.current(); !strings.Contains(last, "db") || strings.Contains(last, "other") {
+		t.Errorf("unexpected frame:\n%s", last)
+	}
+	done()
+}
+
+func TestFilterEscClears(t *testing.T) {
+	_, tm, f, done := openApp(t)
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
+	typeText(tm, "db")
+	tm.Send(enter)
+	f.waitGone(t, "types")
+	tm.Send(keyEsc)
+	f.waitFor(t, "types")
+	f.waitFor(t, "┌ secrets ")
+	done()
+}
+
+func TestFilterTypesKeys(t *testing.T) {
+	_, tm, f, done := openApp(t)
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
+	typeText(tm, "qghjk")
+	f.waitFor(t, "/qghjk")
+	f.waitFor(t, "no match")
+	tm.Send(keyEsc)
+	f.waitGone(t, "/qghjk")
+	f.waitFor(t, "types")
+	done()
+}
+
+func TestFilterNoListCall(t *testing.T) {
+	c := browseClient([]string{"secret"}, listing(map[string][]string{"": {"app/", "db"}}))
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "app/")
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
+	typeText(tm, "app")
+	f.waitFor(t, "/app")
+	tm.Send(enter)
+	finish(t, tm, keyQ)
+	if got := c.listCalls(); !slices.Equal(got, []string{"secret/"}) {
+		t.Errorf("listCalls = %q; want [secret/]", got)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
@@ -37,12 +38,20 @@ type browse struct {
 	cursor  int // index in the visible rows
 	offset  int // the first visible row in the left panel
 	visible int // the number of rows that the left panel shows
+	// filter is the text of the filter input. It stays after enter; esc clears it. filtering is
+	// true while the input has focus.
+	filter    textinput.Model
+	filtering bool
 }
 
 // newBrowse makes the browse screen for login gen. With opts.Mounts it makes no request; else the
 // command lists the mounts.
 func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int) (browse, tea.Cmd) {
-	b := browse{client: c, ctx: ctx, gen: gen, tree: newTree(opts.Mounts), visible: 1}
+	in := textinput.New()
+	in.Prompt = "/"
+	// As in the token field: no ctrl+v, which reads the clipboard with an external program.
+	in.KeyMap.Paste.SetEnabled(false)
+	b := browse{client: c, ctx: ctx, gen: gen, tree: newTree(opts.Mounts), visible: 1, filter: in}
 	if len(opts.Mounts) > 0 {
 		return b, nil
 	}
@@ -54,7 +63,18 @@ func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int) (browse
 }
 
 // inputActive reports whether an input has focus, so that q is typed and does not quit.
-func (b browse) inputActive() bool { return false }
+func (b browse) inputActive() bool { return b.filtering }
+
+// rows gives the visible rows, with the filter applied.
+func (b browse) rows() []row { return b.tree.rows(b.filter.Value()) }
+
+// window is the number of tree rows that fit in the left panel; the filter input takes one line.
+func (b browse) window() int {
+	if b.filtering {
+		return max(b.visible-1, 1)
+	}
+	return b.visible
+}
 
 func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -87,14 +107,70 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 			}
 			b.tree.merge(n, msg.keys)
 		})
+	case tea.PasteMsg:
+		if b.filtering {
+			return b.filterInput(msg)
+		}
 	case tea.KeyPressMsg:
+		if b.filtering {
+			return b.filterKey(msg)
+		}
 		return b.key(msg.String())
 	}
 	return b, nil
 }
 
+// filterKey handles a key while the filter input has focus. Every key goes to the input, except
+// enter (keep the filter) and esc (clear it).
+func (b browse) filterKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
+	switch msg.String() {
+	case "enter":
+		b.filtering = false
+		b.filter.Blur()
+		b.scroll()
+		return b, nil
+	case "esc":
+		b.filtering = false
+		b.filter.Blur()
+		b.filter.Reset()
+		b.scroll()
+		return b, nil
+	}
+	return b.filterInput(msg)
+}
+
+// filterInput gives msg to the input and moves the cursor to the first match.
+func (b browse) filterInput(msg tea.Msg) (browse, tea.Cmd) {
+	var cmd tea.Cmd
+	b.filter, cmd = b.filter.Update(msg)
+	b.cursor, b.offset = firstMatch(b.rows(), b.filter.Value()), 0
+	b.scroll()
+	return b, cmd
+}
+
+// firstMatch is the index of the first row whose own name matches the filter, else 0.
+func firstMatch(rows []row, filter string) int {
+	filter = strings.ToLower(filter)
+	for i, r := range rows {
+		if r.n != nil && strings.Contains(strings.ToLower(r.n.name), filter) {
+			return i
+		}
+	}
+	return 0
+}
+
 func (b browse) key(key string) (browse, tea.Cmd) {
-	rows := b.tree.rows("")
+	switch key {
+	case "/":
+		b.filtering = true
+		return b, b.filter.Focus()
+	case "esc":
+		if b.filter.Value() != "" {
+			b.keep(b.filter.Reset)
+		}
+		return b, nil
+	}
+	rows := b.rows()
 	if len(rows) == 0 {
 		return b, nil
 	}
@@ -143,7 +219,7 @@ func (b browse) list(n *node) tea.Cmd {
 
 // keep runs change and keeps the cursor on the same row when the rows above it change.
 func (b *browse) keep(change func()) {
-	rows := b.tree.rows("")
+	rows := b.rows()
 	var sel *node
 	msgRow := false
 	if b.cursor < len(rows) {
@@ -153,7 +229,7 @@ func (b *browse) keep(change func()) {
 		}
 	}
 	change()
-	rows = b.tree.rows("")
+	rows = b.rows()
 	if i := index(rows, sel); i >= 0 {
 		if msgRow && i+1 < len(rows) && rows[i+1].n == nil {
 			i++
@@ -165,9 +241,9 @@ func (b *browse) keep(change func()) {
 
 // scroll keeps the cursor in the rows and in the window of the left panel.
 func (b *browse) scroll() {
-	n := len(b.tree.rows(""))
+	n := len(b.rows())
 	b.cursor = max(min(b.cursor, n-1), 0)
-	b.offset = max(min(b.offset, b.cursor), b.cursor-b.visible+1, 0)
+	b.offset = max(min(b.offset, b.cursor), b.cursor-b.window()+1, 0)
 }
 
 func index(rows []row, n *node) int {
@@ -191,11 +267,21 @@ func (b browse) view(width, height int) string {
 	// MaxHeight cuts a right panel with wrapped lines, so that the screen keeps its size.
 	panel := lipgloss.NewStyle().Border(lipgloss.NormalBorder()).Height(height).MaxHeight(height)
 
-	rows := b.tree.rows("")
+	rows := b.rows()
 	var left []string
 	var path, detail string
+	if b.filtering {
+		in := b.filter
+		in.SetWidth(max(leftW-4, 1))
+		left = append(left, in.View())
+		inner--
+	}
 	if len(rows) == 0 {
-		left, detail = []string{"  " + b.note}, b.note
+		note := b.note
+		if len(b.tree.mounts) > 0 {
+			note = "no match"
+		}
+		left, detail = append(left, "  "+note), note
 	}
 	top := max(min(b.offset, b.cursor), b.cursor-inner+1, 0)
 	for i := top; i < len(rows) && i < top+inner; i++ {
@@ -204,13 +290,17 @@ func (b browse) view(width, height int) string {
 	if b.cursor < len(rows) {
 		path, detail = selected(rows, b.cursor)
 	}
+	title := "secrets"
+	if f := b.filter.Value(); f != "" {
+		title += " /" + clean(f)
+	}
 	r := path
 	if path != "" && detail != "" {
 		r += "\n\n"
 	}
 	r += splitLong(detail, rightW-3)
 	return lipgloss.JoinHorizontal(lipgloss.Top,
-		treePanel("secrets", left, leftW, height), panel.Width(rightW).PaddingLeft(1).Render(r))
+		treePanel(title, left, leftW, height), panel.Width(rightW).PaddingLeft(1).Render(r))
 }
 
 // treePanel renders the left panel with title in its top border. Lip Gloss has no border titles,
