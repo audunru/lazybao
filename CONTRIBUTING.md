@@ -15,6 +15,8 @@ semantic-release makes a release from the commits on `main`:
 |---|---|
 | `feat` | minor |
 | `fix` | patch |
+| `perf` | patch |
+| revert (`git revert`, or `revert:` with `This reverts commit <sha>.` in the body) | patch |
 | `build(deps)` | patch |
 | breaking change (`!` or `BREAKING CHANGE:`) | major |
 | other types (`docs`, `chore`, `ci`, `test`, `refactor`, ...) | none |
@@ -35,8 +37,10 @@ needs a reason in the PR description. The PR description also lists the transiti
 it adds. Get the list with a `go mod graph` diff:
 
 ```sh
+start=$(git branch --show-current)
 before=$(mktemp); after=$(mktemp)
-git switch main && go mod graph > "$before"
-git switch - && go mod graph > "$after"
+git switch -q main && go mod graph > "$before"
+git switch -q "$start" && go mod graph > "$after"
 diff "$before" "$after"
+rm -f "$before" "$after"
 ```

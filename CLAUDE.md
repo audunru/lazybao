@@ -30,13 +30,15 @@ check.
 ## Dependencies
 
 - The allowed direct dependencies are Bubble Tea, Bubbles, Lip Gloss, the OpenBao client
-  (`github.com/openbao/openbao/api`, from issue #4) and test helpers. `go.mod` shows which are in
-  use now. Anything else needs a reason in the PR and the list of transitive modules it adds
-  (`go mod graph` diff).
+  (`github.com/openbao/openbao/api`, from issue #4) and test helpers. Also
+  `github.com/charmbracelet/x/term`: it is part of the Bubble Tea project and already in its
+  module graph. `go.mod` shows which are in use now. Anything else needs a reason in the PR and
+  the list of transitive modules it adds (`go mod graph` diff).
 - GitHub Actions are pinned by full commit SHA, with the tag in a trailing comment.
 
 ## Commits
 
-- Conventional Commits. `feat` releases a minor version, `fix` and `build(deps)` a patch, a
-  breaking change a major. Other types release nothing.
+- Conventional Commits. `feat` releases a minor version; `fix`, `perf`, a revert and
+  `build(deps)` a patch; a breaking change a major. Other types release nothing. The table in
+  `CONTRIBUTING.md` has the details.
 - Before a PR: `go test -race ./...` and `golangci-lint run`.
