@@ -1,0 +1,140 @@
+package seed
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
+
+func TestSecretsShape(t *testing.T) {
+	want := map[string]int{
+		"lazybao-test/app/db":           1,
+		"lazybao-test/app/api/keys":     1,
+		"lazybao-test/app/api/v2/token": 1,
+		"lazybao-test/app/versioned":    3,
+		"lazybao-test/app/types":        1,
+		"lazybao-test/other/config":     1,
+	}
+	got := map[string]Secret{}
+	for _, s := range Secrets() {
+		got[s.Path] = s
+	}
+	if len(got) != len(want) {
+		t.Fatalf("Secrets() has %d paths, want %d", len(got), len(want))
+	}
+	for path, n := range want {
+		s, ok := got[path]
+		if !ok {
+			t.Errorf("missing path %s", path)
+			continue
+		}
+		if len(s.Versions) != n {
+			t.Errorf("%s has %d versions, want %d", path, len(s.Versions), n)
+		}
+	}
+
+	v := got["lazybao-test/app/versioned"].Versions
+	if len(v) == 3 && (fmt.Sprint(v[0]) == fmt.Sprint(v[1]) || fmt.Sprint(v[1]) == fmt.Sprint(v[2]) ||
+		fmt.Sprint(v[0]) == fmt.Sprint(v[2])) {
+		t.Error("the versions of app/versioned are not all different")
+	}
+
+	types := got["lazybao-test/app/types"].Versions[0]
+	if s, ok := types["string"].(string); !ok || len(s) < 8 {
+		t.Errorf("string = %#v, want a distinctive string", types["string"])
+	}
+	if types["number"] != float64(314159.265358) {
+		t.Errorf("number = %#v, want 314159.265358", types["number"])
+	}
+	if types["boolean"] != true {
+		t.Errorf("boolean = %#v, want true", types["boolean"])
+	}
+	if v, ok := types["null"]; !ok || v != nil {
+		t.Errorf("null = %#v (present %v), want nil", v, ok)
+	}
+	if a, ok := types["array"].([]any); !ok || len(a) != 2 {
+		t.Errorf("array = %#v, want 2 elements", types["array"])
+	}
+	if o, ok := types["object"].(map[string]any); !ok || len(o) != 1 {
+		t.Errorf("object = %#v, want 1 key", types["object"])
+	}
+	ml, _ := types["multiline"].(string)
+	lines := strings.Split(ml, "\n")
+	if len(lines) != 3 {
+		t.Fatalf("multiline has %d lines, want 3", len(lines))
+	}
+	for i, l := range lines {
+		if len(l) < 8 {
+			t.Errorf("multiline line %d is shorter than 8 characters", i+1)
+		}
+	}
+}
+
+// leaves returns each string of 8 characters or more and each number in v, also inside arrays and
+// objects.
+func leaves(v any) []string {
+	switch x := v.(type) {
+	case string:
+		if len(x) >= 8 {
+			return []string{x}
+		}
+	case float64:
+		return []string{fmt.Sprint(x)}
+	case []any:
+		var out []string
+		for _, e := range x {
+			out = append(out, leaves(e)...)
+		}
+		return out
+	case map[string]any:
+		var out []string
+		for _, e := range x {
+			out = append(out, leaves(e)...)
+		}
+		return out
+	}
+	return nil
+}
+
+func TestNeedlesCoverSeedStrings(t *testing.T) {
+	values := map[string]bool{}
+	for _, n := range Needles() {
+		values[n.Value] = true
+	}
+	for _, s := range Secrets() {
+		for i, version := range s.Versions {
+			for key, v := range version {
+				for _, leaf := range leaves(v) {
+					if !values[leaf] {
+						t.Errorf("%s version %d key %s: a value is not a needle", s.Path, i+1, key)
+					}
+				}
+			}
+		}
+	}
+	if !values[RootToken] {
+		t.Error("the root token is not a needle")
+	}
+	if !values[NarrowToken] {
+		t.Error("the narrow token is not a needle")
+	}
+	if !values["314159.265358"] {
+		t.Error("the number is not a needle")
+	}
+}
+
+func TestNeedlesAreSafeSearchTerms(t *testing.T) {
+	names := map[string]bool{}
+	for _, n := range Needles() {
+		if len(n.Value) < 8 {
+			t.Errorf("needle %q is shorter than 8 characters", n.Name)
+		}
+		if names[n.Name] {
+			t.Errorf("needle name %q is not unique", n.Name)
+		}
+		names[n.Name] = true
+		if strings.Contains(n.Name, n.Value) {
+			t.Errorf("needle name %q contains its value", n.Name)
+		}
+	}
+}
