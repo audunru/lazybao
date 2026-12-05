@@ -156,3 +156,30 @@ func TestExitCodeAfterQuit(t *testing.T) {
 		t.Fatalf("exit code = %d, stderr = %q, want 0 and empty", code, errOut.String())
 	}
 }
+
+func TestScrubDebugEnv(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TEA_TRACE", dir+"/trace.log")
+	t.Setenv("TEA_DEBUG", "true")
+	scrubDebugEnv()
+	for _, k := range []string{"TEA_TRACE", "TEA_DEBUG"} {
+		if v, ok := os.LookupEnv(k); ok {
+			t.Errorf("%s = %q after scrubDebugEnv, want it unset", k, v)
+		}
+	}
+}
+
+func TestNewProgramScrubsDebugEnv(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TEA_TRACE", dir+"/trace.log")
+	t.Setenv("TEA_DEBUG", "true")
+	in, out := openDevNull(t), openDevNull(t)
+	if newProgram(ui.New(), in, out) == nil {
+		t.Fatal("newProgram returned nil")
+	}
+	for _, k := range []string{"TEA_TRACE", "TEA_DEBUG"} {
+		if v, ok := os.LookupEnv(k); ok {
+			t.Errorf("%s = %q after newProgram, want it unset", k, v)
+		}
+	}
+}

@@ -53,11 +53,25 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "lazybao: needs an interactive terminal")
 		return 1
 	}
+	final, err := newProgram(ui.Safe(ui.New()), stdin, stdout).Run()
+	return exitCode(final, err, stderr)
+}
+
+// newProgram returns the Bubble Tea program for m. It calls scrubDebugEnv first, because
+// tea.NewProgram reads TEA_TRACE.
+func newProgram(m tea.Model, stdin *os.File, stdout io.Writer) *tea.Program {
+	scrubDebugEnv()
 	// Bubble Tea's own panic catching prints the panic value, which can hold a secret. ui.Safe
 	// recovers every panic in the model and its commands instead.
-	final, err := tea.NewProgram(ui.Safe(ui.New()),
-		tea.WithInput(stdin), tea.WithOutput(stdout), tea.WithoutCatchPanics()).Run()
-	return exitCode(final, err, stderr)
+	return tea.NewProgram(m, tea.WithInput(stdin), tea.WithOutput(stdout), tea.WithoutCatchPanics())
+}
+
+// scrubDebugEnv unsets the debug variables of Bubble Tea. With TEA_TRACE set, Run writes every
+// input and every rendered frame to that file, and with TEA_DEBUG set, a caught panic is written
+// with its value to a file in the working directory. Both can hold a secret or a token.
+func scrubDebugEnv() {
+	_ = os.Unsetenv("TEA_TRACE")
+	_ = os.Unsetenv("TEA_DEBUG")
 }
 
 // exitCode reports how the program ended. It never prints err or a panic value: they can hold a
