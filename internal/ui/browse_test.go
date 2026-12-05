@@ -634,3 +634,46 @@ func TestGoToCursorAtEnd(t *testing.T) {
 	tm.Send(keyEsc)
 	done()
 }
+
+func TestListRemovesGoToTypo(t *testing.T) {
+	c := browseClient([]string{"secret"}, listing(map[string][]string{"": {"app/"}}))
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	goTo(tm, "secret/ap")
+	tm.Send(enter)
+	f.waitFor(t, ">     ap")
+	tm.Send(keyK) // secret/
+	f.waitFor(t, "> ▾ secret/")
+	tm.Send(enter)
+	f.waitFor(t, "app/")
+	if last := f.current(); strings.Contains(last, " ap ") {
+		t.Errorf("the typo row ap is still shown:\n%s", last)
+	}
+	finish(t, tm, keyQ)
+}
+
+func TestListRemovesRowUnderCursor(t *testing.T) {
+	release := make(chan struct{})
+	c := browseClient([]string{"secret"}, func(_ context.Context, _, path string) ([]string, error) {
+		if path == "" {
+			<-release
+			return []string{"app/"}, nil
+		}
+		return nil, nil
+	})
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	goTo(tm, "secret/ap")
+	tm.Send(enter)
+	f.waitFor(t, ">     ap")
+	tm.Send(keyK)
+	tm.Send(enter) // the LIST of secret/ waits
+	f.waitFor(t, "loading")
+	tm.Send(keyJ) // loading row
+	tm.Send(keyJ) // ap
+	f.waitFor(t, ">     ap")
+	close(release)
+	f.waitFor(t, "app/")
+	f.waitFor(t, "> ▾ secret/")
+	finish(t, tm, keyQ)
+}

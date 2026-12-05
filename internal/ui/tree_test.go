@@ -204,3 +204,21 @@ func TestRowsFilter(t *testing.T) {
 		t.Errorf("rows with a failed node = %q; want no message row", got)
 	}
 }
+
+func TestMergeRemovesUnlisted(t *testing.T) {
+	tr := newTree([]string{"secret"})
+	tr.ensure("secret", "ap")
+	tr.ensure("secret", "app")
+	tr.ensure("secret", "gone/db")
+	s := tr.find("secret", "")
+	s.open = true
+
+	tr.merge(s, []string{"app/"})
+
+	if got := shown(tr.rows("")); !slices.Equal(got, []string{"0:secret/", "1:app/"}) {
+		t.Errorf("rows = %q; want only the listed folder app/", got)
+	}
+	if tr.find("secret", "gone/db") != nil {
+		t.Errorf("gone/db is still in the tree")
+	}
+}

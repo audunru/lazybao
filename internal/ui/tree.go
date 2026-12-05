@@ -143,11 +143,19 @@ func message(n *node) string {
 }
 
 // merge stores a LIST result for n. Keys that are new become closed children that are not
-// loaded; known children keep their state and their subtree.
+// loaded; known children keep their state and their subtree; children that the LIST does not
+// return are removed.
 func (t *tree) merge(n *node, keys []string) {
 	n.state = loaded
 	n.empty = len(keys) == 0
 	n.errText = ""
+	// A successful LIST returns all keys of the level, also the ones the token cannot read. A child
+	// that it does not return (a typo or an old path from g) is not on the server: remove it.
+	listed := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		listed[k] = true
+	}
+	n.children = slices.DeleteFunc(n.children, func(c *node) bool { return !listed[c.name] })
 	known := make(map[string]bool, len(n.children)+len(keys))
 	for _, c := range n.children {
 		known[c.name] = true
