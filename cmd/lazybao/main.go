@@ -2,12 +2,14 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/term"
 
 	"github.com/audunru/lazybao/internal/buildinfo"
 	"github.com/audunru/lazybao/internal/ui"
@@ -22,6 +24,9 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	version := fs.Bool("version", false, "print the version and exit")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 	if fs.NArg() > 0 {
@@ -33,7 +38,7 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stdout, buildinfo.String())
 		return 0
 	}
-	if !isTerminal(stdin) || !isTerminal(stdout) {
+	if !fileIsTerminal(stdin) || !fileIsTerminal(stdout) {
 		_, _ = fmt.Fprintln(stderr, "lazybao: needs an interactive terminal")
 		return 1
 	}
@@ -44,12 +49,11 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// isTerminal reports whether v is a character device. A writer that is not a file is not one.
-func isTerminal(v any) bool {
+// isTerminal reports whether a file descriptor is a terminal. Tests replace it.
+var isTerminal = term.IsTerminal
+
+// fileIsTerminal reports whether v is a file that is a terminal. A writer that is not a file is not one.
+func fileIsTerminal(v any) bool {
 	f, ok := v.(*os.File)
-	if !ok || f == nil {
-		return false
-	}
-	info, err := f.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
+	return ok && f != nil && isTerminal(f.Fd())
 }
