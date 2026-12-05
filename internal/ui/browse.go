@@ -202,6 +202,7 @@ func (b browse) key(key string) (browse, tea.Cmd) {
 	case "g":
 		b.going, b.goErr = true, ""
 		b.goTo.SetValue(b.folderOfCursor())
+		b.goTo.CursorEnd()
 		b.scroll()
 		return b, b.goTo.Focus()
 	case "esc":
@@ -232,8 +233,8 @@ func (b browse) key(key string) (browse, tea.Cmd) {
 		}
 	case "h", "left":
 		if r.n != nil && r.n.kind != secretKind && r.n.open {
-			r.n.open = false
-			break
+			b.keep(func() { r.n.open = false })
+			return b, nil
 		}
 		// A message row is right under its node; else go to the parent node.
 		parent := rows[max(b.cursor-1, 0)].n
@@ -351,6 +352,10 @@ func (b *browse) keep(change func()) {
 	}
 	change()
 	rows = b.rows()
+	// A node that is not shown now (a filter hides a closed folder) gives its nearest shown parent.
+	for sel != nil && index(rows, sel) < 0 {
+		sel, msgRow = sel.parent, false
+	}
 	if i := index(rows, sel); i >= 0 {
 		if msgRow && i+1 < len(rows) && rows[i+1].n == nil {
 			i++

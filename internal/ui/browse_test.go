@@ -589,3 +589,48 @@ func TestEnterRetriesFailedOpenFolder(t *testing.T) {
 	f.waitFor(t, "db")
 	finish(t, tm, keyQ)
 }
+
+func TestCloseUnderFilterMovesToParent(t *testing.T) {
+	c := browseClient([]string{"secret"}, listing(map[string][]string{
+		"": {"app/", "zed/"}, "app/": {"db"}, "zed/": {"db2"},
+	}))
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "zed/")
+	tm.Send(keyJ)
+	tm.Send(enter) // app/
+	f.waitFor(t, "db")
+	tm.Send(keyJ)
+	tm.Send(keyJ)
+	tm.Send(enter) // zed/
+	f.waitFor(t, "db2")
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
+	typeText(tm, "db")
+	tm.Send(enter)
+	f.waitFor(t, "q quit")
+	tm.Send(keyK) // from db to app/
+	f.waitFor(t, ">   ▾ app/")
+	tm.Send(keyH)
+	f.waitGone(t, "app/")
+	if last := f.current(); !strings.Contains(last, "> ▾ secret/") {
+		t.Errorf("the cursor did not move to the parent:\n%s", last)
+	}
+	finish(t, tm, keyQ)
+}
+
+func TestGoToCursorAtEnd(t *testing.T) {
+	_, tm, f, done := openApp(t)
+	tm.Send(keyK) // secret/
+	f.waitFor(t, "> ▾ secret/")
+	tm.Send(keyG)
+	f.waitFor(t, "go to: secret/")
+	tm.Send(keyEsc)
+	tm.Send(keyJ) // app/
+	f.waitFor(t, ">   ▾ app/")
+	tm.Send(keyG)
+	typeText(tm, "db")
+	f.waitFor(t, "go to: secret/app/db")
+	tm.Send(keyEsc)
+	done()
+}
