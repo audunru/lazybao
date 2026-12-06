@@ -254,6 +254,8 @@ func TestStatusLineNarrow(t *testing.T) {
 	}
 	c.lookup = okLookup(info)
 	tm, f := start(t, c)
+	// The first size of the program can come after a size sent before the first frame.
+	f.waitFor(t, "secret/")
 	tm.Send(tea.WindowSizeMsg{Width: 40, Height: 10})
 	f.waitUntil(t, "with a status line of 40 cells", func(frame string) bool {
 		status, _, _ := strings.Cut(frame, "\n")
@@ -275,6 +277,7 @@ func TestStatusLineNarrowKeepsExpiry(t *testing.T) {
 		c := browseClient([]string{"secret"}, nil)
 		c.lookup = okLookup(bao.TokenInfo{DisplayName: tc.name, Policies: []string{"default", "app-read"}, TTL: tc.ttl})
 		tm, f := start(t, c)
+		f.waitFor(t, "secret/") // see TestStatusLineNarrow
 		tm.Send(tea.WindowSizeMsg{Width: 40, Height: 10})
 		f.waitUntil(t, "with the expiry "+tc.want+" in a status line of 40 cells", func(frame string) bool {
 			status, _, _ := strings.Cut(frame, "\n")

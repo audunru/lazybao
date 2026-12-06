@@ -74,8 +74,8 @@ func TestQuestionMarkTypedInInputs(t *testing.T) {
 
 func TestHelpToggleKeepsCursorVisible(t *testing.T) {
 	tm, f := start(t, manyClient(40))
+	f.waitFor(t, "secret/") // see TestStatusLineNarrow
 	tm.Send(tea.WindowSizeMsg{Width: 60, Height: 15})
-	f.waitFor(t, "secret/")
 	tm.Send(enter)
 	f.waitFor(t, "item1")
 	for range 45 {
