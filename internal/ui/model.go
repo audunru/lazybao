@@ -78,7 +78,7 @@ type model struct {
 	// sent is the size that browse has now. The help height changes it.
 	sent tea.WindowSizeMsg
 	// keep is true when the token died with changes or while a save ran: the next login keeps
-	// browse. asking is true while the login screen shows the quit question.
+	// browse. asking is true while the login or the connecting screen shows the quit question.
 	keep, asking bool
 }
 
@@ -143,6 +143,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// A late check of a save: the user is on the login screen already, or logs in.
 			return m, nil
 		}
+		// The question goes: the screen that it was on goes too.
+		m.asking = false
 		var be *bao.Error
 		if msg.err != nil && msg.recheck && (!errors.As(msg.err, &be) || be.Kind != bao.Denied) {
 			// During the check at expiry, only Denied means that the token is dead. After another
@@ -220,7 +222,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return msg
 		}
 	case tea.KeyPressMsg:
-		if m.state == login && m.asking {
+		if m.state != ready && m.asking {
 			// y or a second ctrl+c quits. Every other key is no, and is not typed.
 			m.asking = false
 			if key.Matches(msg, keyYes) || key.Matches(msg, keyCtrlC) {
@@ -229,7 +231,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if m.state == login && key.Matches(msg, keyCtrlC) && m.browse.sec.hasChanges() {
+		// With kept changes, ctrl+c on the login screen asks, and q or ctrl+c while the new login
+		// connects (LookupSelf can wait long on a server that does not answer).
+		if m.browse.sec.hasChanges() && (m.state == login && key.Matches(msg, keyCtrlC) ||
+			m.state == connecting && key.Matches(msg, keyCtrlC, keyQuit)) {
 			m.asking = true
 			return m, nil
 		}
@@ -297,20 +302,14 @@ func (m model) View() tea.View {
 	var b strings.Builder
 	switch m.state {
 	case connecting:
-		b.WriteString("lazybao   " + m.client.Address() + "\n\nConnecting to " + m.client.Address() + "…\n\n" + m.helpText(1) + "\n")
+		b.WriteString("lazybao   " + m.client.Address() + "\n\nConnecting to " + m.client.Address() + "…\n\n" +
+			m.keptText() + m.helpText(1) + "\n")
 	case login:
 		b.WriteString("lazybao   " + m.client.Address() + "\n\nToken: " + m.input.View() + "\n\n")
 		if m.errMsg != "" {
 			b.WriteString("✗ " + m.errMsg + "\n\n")
 		}
-		if m.browse.sec.hasChanges() {
-			b.WriteString("Your staged changes for " + clean(m.browse.sec.mount+"/"+m.browse.sec.path) +
-				" are kept. Log in again to save them.\n\n")
-		}
-		if m.asking {
-			b.WriteString("Quit and discard the staged changes? y/N\n\n")
-		}
-		b.WriteString(m.helpText(1) + "\n")
+		b.WriteString(m.keptText() + m.helpText(1) + "\n")
 	case ready:
 		size := m.browseSize()
 		b.WriteString(statusLine(m.info, m.expiresAt, time.Now(), m.width) + "\n" + m.browse.view(size.Width, size.Height) +
@@ -319,14 +318,28 @@ func (m model) View() tea.View {
 	return tea.NewView(b.String())
 }
 
+// keptText is the text of the login and the connecting screen about kept changes, and the quit
+// question when it shows. It is "" without changes.
+func (m model) keptText() string {
+	var s string
+	if m.browse.sec.hasChanges() {
+		s = "Your staged changes for " + clean(m.browse.sec.mount+"/"+m.browse.sec.path) +
+			" are kept. Log in again to save them.\n\n"
+	}
+	if m.asking {
+		s += "Quit and discard the staged changes? y/N\n\n"
+	}
+	return s
+}
+
 // bindings gives the help list of the screen that shows now.
 func (m model) bindings() []key.Binding {
 	all := m.help.ShowAll
 	switch {
+	case m.state != ready && m.asking:
+		return askHelp
 	case m.state == connecting:
 		return connectingHelp
-	case m.state == login && m.asking:
-		return askHelp
 	case m.state == login:
 		return loginHelp
 	case m.browse.focus == keysFocus && !m.browse.sec.hasKeys() && all:

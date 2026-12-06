@@ -352,9 +352,11 @@ func (b browse) open(mount, path string) (browse, tea.Cmd) {
 // relogin gives browse to login gen, after a new login with changes. The tree and the secret view
 // stay. The open secret is read again with the new token, as a check that the token can read it.
 // The text of a failed save goes: it is about the old token. The values hide, because the idle
-// timer of the old login is dropped.
+// timer of the old login is dropped. A LIST that ran is dropped too (its result has the old gen),
+// so its folder is not loaded again: enter lists it.
 func (b browse) relogin(gen int) (browse, tea.Cmd) {
 	b.gen = gen
+	b.tree.unload()
 	b.seq++
 	b.sec.saveErr, b.sec.waiting = "", false
 	b.sec = b.sec.hideAll()

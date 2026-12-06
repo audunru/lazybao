@@ -21,12 +21,19 @@ const (
 )
 
 // expiry is the token of the expiry tests. Token env lives while alive is true, with a TTL of
-// 100 ms, so that the check at expiry repeats; after that it is Denied. Token new has a TTL of 1 h.
-type expiry struct{ alive atomic.Bool }
+// 100 ms, so that the check at expiry repeats; after that it is Denied. Token new has a TTL of 1 h;
+// when wait is set, its lookup waits until wait is closed.
+type expiry struct {
+	alive atomic.Bool
+	wait  chan struct{}
+}
 
 func (e *expiry) lookup(ctx context.Context, token string) (bao.TokenInfo, error) {
 	switch {
 	case token == "new":
+		if e.wait != nil {
+			<-e.wait
+		}
 		return bao.TokenInfo{DisplayName: "new", Policies: []string{"default"}, TTL: time.Hour}, nil
 	case token == "env" && e.alive.Load():
 		return bao.TokenInfo{DisplayName: "env", Policies: []string{"default"}, TTL: 100 * time.Millisecond}, nil
@@ -266,6 +273,53 @@ func TestSaveDeniedDeadToken(t *testing.T) {
 	f.waitFor(t, "· edit · 1 staged")
 	if strings.Contains(f.current(), "cannot write here") {
 		t.Error("the Denied text of the dead token stays after the new login")
+	}
+	quitWithChanges(t, tm)
+}
+
+// connectNew stages, ends the token env, and makes the lookup of the token new wait until the
+// returned channel is closed. It sends the token new: the model is in the connecting state.
+func connectNew(t *testing.T) (chan struct{}, *teatest.TestModel, *frames) {
+	t.Helper()
+	_, e, tm, f := stageExpiring(t, secrets(map[string]bao.Secret{"app/db": dbSecret}))
+	expire(t, e, f)
+	e.wait = make(chan struct{})
+	typeText(tm, "new")
+	tm.Send(enter)
+	f.waitFor(t, "Connecting to")
+	f.waitFor(t, keptText)
+	return e.wait, tm, f
+}
+
+func TestConnectingWithChangesAsks(t *testing.T) {
+	release, tm, f := connectNew(t)
+	tm.Send(keyQ)
+	f.waitFor(t, askQuitText)
+	f.waitFor(t, "y yes · any other key: no")
+	tm.Send(keyN)
+	f.waitGone(t, askQuitText)
+	close(release)
+	f.waitFor(t, "token: new")
+	f.waitFor(t, "· edit · 1 staged")
+	quitWithChanges(t, tm)
+}
+
+func TestConnectingSecondCtrlCQuits(t *testing.T) {
+	release, tm, f := connectNew(t)
+	defer close(release)
+	tm.Send(ctrlC)
+	f.waitFor(t, askQuitText)
+	finish(t, tm, ctrlC)
+}
+
+func TestConnectingLookupClosesQuestion(t *testing.T) {
+	release, tm, f := connectNew(t)
+	tm.Send(ctrlC)
+	f.waitFor(t, askQuitText)
+	close(release)
+	f.waitFor(t, "· edit · 1 staged")
+	if strings.Contains(f.current(), askQuitText) {
+		t.Error("the quit question stays after the login")
 	}
 	quitWithChanges(t, tm)
 }
