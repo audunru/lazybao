@@ -187,6 +187,12 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 			b.sec = b.sec.checked(msg.s, msg.err).scroll(b.secretSize())
 			return b, nil
 		}
+		// A path from g with no secret is no row of the tree. The secret panel keeps its text.
+		var be *bao.Error
+		if errors.As(msg.err, &be) && be.Status == 404 {
+			n := b.tree.find(b.sec.mount, b.sec.path)
+			b.keep(func() { b.tree.dropTyped(n) })
+		}
 		b.sec = b.sec.loaded(msg.s, msg.err).scroll(b.secretSize())
 	case writeMsg:
 		if msg.save != b.saves || !b.sec.saving {

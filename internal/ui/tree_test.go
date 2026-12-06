@@ -222,3 +222,69 @@ func TestMergeRemovesUnlisted(t *testing.T) {
 		t.Errorf("gone/db is still in the tree")
 	}
 }
+
+func TestEnsureMarksTyped(t *testing.T) {
+	tr := newTree([]string{"secret"})
+	db := tr.ensure("secret", "x/app/db")
+	for _, p := range []string{"x/", "x/app/", "x/app/db"} {
+		if n := tr.find("secret", p); n == nil || !n.typed {
+			t.Errorf("%s: not typed", p)
+		}
+	}
+	if tr.find("secret", "").typed {
+		t.Error("the mount is typed")
+	}
+	db.typed = false
+	if tr.ensure("secret", "x/app/db"); db.typed {
+		t.Error("ensure marked a node that it did not add")
+	}
+}
+
+func TestMergeClearsTyped(t *testing.T) {
+	tr := newTree([]string{"secret"})
+	db := tr.ensure("secret", "app/db")
+	tr.merge(tr.find("secret", ""), []string{"app/"})
+	if tr.find("secret", "app/").typed {
+		t.Error("app/ is typed after a LIST returned it")
+	}
+	if !db.typed {
+		t.Error("db is not typed; no LIST returned it")
+	}
+}
+
+func TestDropTyped(t *testing.T) {
+	tr := newTree([]string{"secret"})
+	nope := tr.ensure("secret", "x/app/nope")
+	tr.dropTyped(nope)
+	if tr.find("secret", "x/") != nil {
+		t.Error("x/ is still in the tree")
+	}
+	if c := tr.find("secret", "").children; len(c) != 0 {
+		t.Errorf("mount children = %d; want 0", len(c))
+	}
+}
+
+func TestDropTypedKeepsParentWithChildren(t *testing.T) {
+	tr := newTree([]string{"secret"})
+	a := tr.ensure("secret", "x/a")
+	tr.ensure("secret", "x/b")
+	tr.dropTyped(a)
+	if tr.find("secret", "x/a") != nil {
+		t.Error("x/a is still in the tree")
+	}
+	if tr.find("secret", "x/") == nil || tr.find("secret", "x/b") == nil {
+		t.Error("x/ or x/b is gone")
+	}
+}
+
+func TestDropTypedKeepsListed(t *testing.T) {
+	tr := newTree([]string{"secret"})
+	tr.merge(tr.find("secret", ""), []string{"app/"})
+	app := tr.find("secret", "app/")
+	tr.merge(app, []string{"db"})
+	tr.dropTyped(tr.find("secret", "app/db"))
+	if tr.find("secret", "app/db") == nil {
+		t.Error("a listed secret was removed")
+	}
+	tr.dropTyped(nil)
+}

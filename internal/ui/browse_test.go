@@ -721,6 +721,61 @@ func TestListRemovesRowUnderCursor(t *testing.T) {
 	finish(t, tm, keyQ)
 }
 
+// readError404 is the error of a read of a path with no secret.
+var readError404 = &bao.Error{Kind: bao.Other, Op: "read the secret", Status: 404}
+
+func TestGoTo404RemovesTypedPath(t *testing.T) {
+	c := browseClient([]string{"secret"}, deniedList)
+	c.read = func(context.Context, string, string) (bao.Secret, error) { return bao.Secret{}, readError404 }
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	goTo(tm, "secret/app/nope")
+	tm.Send(enter)
+	f.waitFor(t, ">       nope")
+	tm.Send(enter)
+	f.waitFor(t, "no secret at this path")
+	tm.Send(keyH)
+	f.waitFor(t, "> ▾ secret/")
+	if last := f.current(); strings.Contains(last, "nope") || strings.Contains(last, "app/") {
+		t.Errorf("the typed path is still in the tree:\n%s", last)
+	}
+	finish(t, tm, keyQ)
+}
+
+func TestGoToDeniedReadKeepsTypedPath(t *testing.T) {
+	c := browseClient([]string{"secret"}, deniedList)
+	c.read = func(context.Context, string, string) (bao.Secret, error) {
+		return bao.Secret{}, &bao.Error{Kind: bao.Denied, Op: "read the secret", Status: 403}
+	}
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	goTo(tm, "secret/app/nope")
+	tm.Send(enter)
+	f.waitFor(t, ">       nope")
+	tm.Send(enter)
+	f.waitFor(t, "permission denied")
+	tm.Send(keyH)
+	f.waitFor(t, ">       nope")
+	f.waitFor(t, "▾ app/")
+	finish(t, tm, keyQ)
+}
+
+func TestListedSecret404Stays(t *testing.T) {
+	c := browseClient([]string{"secret"}, listing(map[string][]string{"": {"db"}}))
+	c.read = func(context.Context, string, string) (bao.Secret, error) { return bao.Secret{}, readError404 }
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "db")
+	tm.Send(keyJ)
+	f.waitFor(t, ">     db")
+	tm.Send(enter)
+	f.waitFor(t, "no secret at this path")
+	tm.Send(keyH)
+	f.waitFor(t, ">     db")
+	finish(t, tm, keyQ)
+}
+
 func TestHelpNarrow(t *testing.T) {
 	_, tm, f, done := openApp(t)
 	for _, size := range []tea.WindowSizeMsg{{Width: 60, Height: 15}, {Width: 40, Height: 10}} {
