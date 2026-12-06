@@ -57,10 +57,13 @@ type browse struct {
 	seq   int
 	// saves counts the saves, so that the result of an earlier save is dropped.
 	saves int
-	// checkAfterSave is true when a new login came during a save: the check read of the new login
-	// waits for the result of the save.
+	// checkAfterSave is true when a new login came during a save, or its check read came back
+	// during a save: the check read of the new login runs after the result of the save.
 	checkAfterSave bool
-	width          int // the width of the browse area
+	// saveGen is the login of the running save, so that a Denied result of the token before a new
+	// login is not taken as a result of the new token.
+	saveGen int
+	width   int // the width of the browse area
 	// clock and hideAfter are for the idle hide of the shown values.
 	clock     clock
 	hideAfter time.Duration
@@ -171,6 +174,12 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 			return b, nil
 		}
 		if msg.check {
+			if b.sec.saving {
+				// A save started before the check read came back: its result decides first. The
+				// check read runs again after it, so that it sees the saved version.
+				b.checkAfterSave = true
+				return b, nil
+			}
 			b.sec = b.sec.checked(msg.s, msg.err).scroll(b.secretSize())
 			return b, nil
 		}
@@ -181,20 +190,21 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 		}
 		b.sec = b.sec.saved(msg.version, msg.err).scroll(b.secretSize())
 		var be *bao.Error
-		denied := errors.As(msg.err, &be) && be.Kind == bao.Denied
+		var cmds []tea.Cmd
+		switch denied := errors.As(msg.err, &be) && be.Kind == bao.Denied; {
+		case denied && b.saveGen != b.gen:
+			// The save had the token of the login before. The new token was checked at its login.
+			b.sec.saveErr = oldTokenSaveText
+		case denied:
+			// Denied can be a dead token: the model checks it.
+			cmds = append(cmds, func() tea.Msg { return recheckMsg{} })
+		}
 		if b.checkAfterSave {
-			// A new login came during the save: the save had the old token, and the new token
-			// was checked at the login. The check read comes now, after the save.
+			// The check read of a new login waited for the save. It comes now, after the save.
 			b.checkAfterSave = false
-			if denied {
-				b.sec.saveErr = oldTokenSaveText
-			}
-			return b, b.checkRead()
+			cmds = append(cmds, b.checkRead())
 		}
-		// Denied can be a dead token: the model checks it.
-		if denied {
-			return b, func() tea.Msg { return recheckMsg{} }
-		}
+		return b, tea.Batch(cmds...)
 	case idleMsg:
 		if msg.gen != b.gen || msg.seq != b.seq || b.focus != keysFocus {
 			return b, nil
@@ -462,6 +472,7 @@ func (b browse) save() (browse, tea.Cmd) {
 		return b, nil
 	}
 	b.saves++
+	b.saveGen = b.gen
 	b.sec.saving, b.sec.saveErr = true, ""
 	c, ctx, save := b.client, b.ctx, b.saves
 	mount, path, data, cas := b.sec.mount, b.sec.path, b.sec.staged, b.sec.s.Version

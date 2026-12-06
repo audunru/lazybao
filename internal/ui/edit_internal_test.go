@@ -309,3 +309,41 @@ func TestCheckAfterSaveKeepsNote(t *testing.T) {
 		t.Errorf("a check read with a network error changed the saved view (version %d)", n.s.Version)
 	}
 }
+
+// TestCheckDuringSaveWaits checks that a check read that comes while a save runs does not drop the
+// save: it runs again after the save.
+func TestCheckDuringSaveWaits(t *testing.T) {
+	b := savingBrowse(bao.Secret{Version: 2, Data: map[string]any{"k": "new"}})
+	b, _ = b.update(readMsg{seq: b.seq, check: true, err: &bao.Error{Kind: bao.Denied, Status: 403}})
+	if !b.sec.saving || !b.sec.editing || b.sec.errText != "" {
+		t.Fatal("a check read during a save dropped the save")
+	}
+	b, cmd := b.update(writeMsg{save: 1, version: 2})
+	if b.sec.s.Version != 2 {
+		t.Errorf("version %d after the save; want 2", b.sec.s.Version)
+	}
+	if cmd == nil {
+		t.Fatal("no check read after the save")
+	}
+	if msg, ok := cmd().(readMsg); !ok || !msg.check {
+		t.Error("the command after the save is not the check read")
+	}
+}
+
+// TestNewTokenDeniedSave checks that a save with the token of the current login that gets Denied
+// says that this token cannot write, and checks the token, also when a check read waits.
+func TestNewTokenDeniedSave(t *testing.T) {
+	b := savingBrowse(bao.Secret{Version: 1, Data: map[string]any{"k": "old"}})
+	b, _ = b.update(readMsg{seq: b.seq, check: true})
+	b, cmd := b.update(writeMsg{save: 1, err: &bao.Error{Kind: bao.Denied, Status: 403}})
+	if b.sec.saveErr != deniedSaveText {
+		t.Errorf("save text %q; want %q", b.sec.saveErr, deniedSaveText)
+	}
+	batch, ok := cmd().(tea.BatchMsg)
+	if !ok || len(batch) != 2 {
+		t.Fatalf("the commands after the save give %T; want a batch of the token check and the check read", cmd())
+	}
+	if _, ok := batch[0]().(recheckMsg); !ok {
+		t.Error("the first command is not the token check")
+	}
+}
