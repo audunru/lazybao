@@ -10,6 +10,8 @@ import (
 type clock interface {
 	// after gives a command that waits d and then sends msg.
 	after(d time.Duration, msg tea.Msg) tea.Cmd
+	// now is the time now.
+	now() time.Time
 }
 
 // realClock waits with tea.Tick.
@@ -19,10 +21,11 @@ func (realClock) after(d time.Duration, msg tea.Msg) tea.Cmd {
 	return tea.Tick(d, func(time.Time) tea.Msg { return msg })
 }
 
-// idleMsg hides the shown values when the user did not press a key for HideAfter. gen is the
-// login, seq the read and n the idle number of the secret; an idleMsg with an old number does
-// nothing.
-type idleMsg struct{ gen, seq, n int }
+func (realClock) now() time.Time { return time.Now() }
+
+// idleMsg is the end of a wait of the idle timer. gen is the login and seq the read; an idleMsg of
+// an earlier login or read does nothing.
+type idleMsg struct{ gen, seq int }
 
 // defaultHideAfter is the idle time when Options.HideAfter is 0.
 const defaultHideAfter = 30 * time.Second

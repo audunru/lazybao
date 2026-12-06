@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -26,7 +27,7 @@ type readMsg struct {
 	err      error
 }
 
-// keyMax is the most cells that the key column takes. A longer key name is cut.
+// keyMax is the most cells that the key column takes. A longer key name is cut in the middle.
 const keyMax = 24
 
 // valueIndent is the indent of a value that goes on the lines under its key.
@@ -41,9 +42,12 @@ type secretView struct {
 	keys        []string // the keys of s.Data, sorted
 	shown       []bool   // shown[i] is true when the value of keys[i] is shown
 	cursor      int
-	top         int    // the first visible line of the key list
-	idle        int    // the idle number: each key while a value is shown adds one
-	note        string // the help line after y, until the next key
+	top         int // the first visible line of the key list
+	// idleAt is when the shown values hide: HideAfter after the last key. waiting is true while
+	// the one idle timer of this view waits.
+	idleAt  time.Time
+	waiting bool
+	note    string // the help line after y, until the next key
 }
 
 // newSecretView is the view of mount/path while it loads.
@@ -91,13 +95,15 @@ func (v secretView) key(msg tea.KeyPressMsg) (secretView, tea.Cmd) {
 		}
 	case "y":
 		// Copy works on a hidden value and does not show it. The text is raw: OSC 52 is base64.
-		k := cut(clean(v.keys[v.cursor]), keyMax)
+		k := cutMiddle(clean(v.keys[v.cursor]), keyMax)
 		text, err := valueText(v.s.Data[v.keys[v.cursor]])
 		if err != nil {
 			v.note = "cannot copy " + k
 			return v, nil
 		}
-		v.note = "copied " + k
+		// The terminal can ignore OSC 52 (tmux with its default set-clipboard, macOS Terminal),
+		// and lazybao cannot know it. So the note does not say that the copy worked.
+		v.note = "sent " + k + " to the clipboard"
 		return v, tea.SetClipboard(text)
 	}
 	return v, nil
@@ -171,7 +177,7 @@ func (v secretView) lines(width int) (head, body []string, first, last int) {
 	names := make([]string, len(v.keys))
 	col := 0
 	for i, k := range v.keys {
-		names[i] = cut(clean(k), keyMax)
+		names[i] = cutMiddle(clean(k), keyMax)
 		col = max(col, lipgloss.Width(names[i]))
 	}
 	for i, name := range names {
@@ -237,4 +243,34 @@ func wrap(s string, width int) []string {
 		n += w
 	}
 	return append(out, b.String())
+}
+
+// cutMiddle shortens s to width cells with "…" in the middle. The start and the end of a long key
+// name stay visible, so two keys with the same start still look different.
+func cutMiddle(s string, width int) string {
+	if lipgloss.Width(s) <= width {
+		return s
+	}
+	runes := []rune(s)
+	var head []rune
+	used := 0
+	for _, r := range runes {
+		w := lipgloss.Width(string(r))
+		if used+w > width/2 {
+			break
+		}
+		head = append(head, r)
+		used += w
+	}
+	left := width - 1 - used
+	i := len(runes)
+	for i > len(head) {
+		w := lipgloss.Width(string(runes[i-1]))
+		if w > left {
+			break
+		}
+		left -= w
+		i--
+	}
+	return string(head) + "…" + string(runes[i:])
 }

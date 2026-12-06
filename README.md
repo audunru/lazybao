@@ -58,12 +58,17 @@ show them.
 | `j`/`k`, `↓`/`↑` | move the cursor |
 | `enter` | show or hide the value at the cursor |
 | `a` | show all values; when all are shown, hide all |
-| `y` | copy the value at the cursor |
+| `y` | copy the value at the cursor to the clipboard (OSC 52, see below) |
 | `h`, `←`, `esc` | back to the tree. The values are hidden and dropped |
 | `q`, `ctrl+c` | quit |
 
 Shown values hide after 30 s with no key press. `--hide-after` sets that idle time, for example
 `--hide-after 1m`.
+
+`y` sends the value to the terminal with OSC 52, and the terminal puts it in the clipboard. This
+also works over SSH. lazybao cannot see if the terminal accepted it, so it says "sent … to the
+clipboard". Some terminals ignore OSC 52, for example macOS Terminal. In tmux, set
+`set -g set-clipboard on`. lazybao does not clear the clipboard.
 
 ## License
 

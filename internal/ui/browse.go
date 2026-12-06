@@ -147,10 +147,20 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 		}
 		b.sec = b.sec.loaded(msg.s, msg.err).scroll(b.secretSize())
 	case idleMsg:
-		// The focus and the cursor stay.
-		if msg.gen == b.gen && msg.seq == b.seq && msg.n == b.sec.idle && b.focus == keysFocus {
-			b.sec = b.sec.hideAll().scroll(b.secretSize())
+		if msg.gen != b.gen || msg.seq != b.seq || b.focus != keysFocus {
+			return b, nil
 		}
+		b.sec.waiting = false
+		if !b.sec.anyShown() {
+			return b, nil
+		}
+		// A key came after the timer started: wait for the rest of the idle time.
+		if left := b.sec.idleAt.Sub(b.clock.now()); left > 0 {
+			b.sec.waiting = true
+			return b, b.clock.after(left, msg)
+		}
+		// The focus and the cursor stay.
+		b.sec = b.sec.hideAll().scroll(b.secretSize())
 	case tea.PasteMsg:
 		if b.going {
 			return b.goInput(msg)
@@ -292,8 +302,8 @@ func (b browse) open(n *node) (browse, tea.Cmd) {
 }
 
 // secretKey handles a key in key focus. Back to the tree drops the secret, not only the shown
-// values. q and ctrl+c are handled by the model. While a value is shown, each key starts the idle
-// timer again.
+// values. q and ctrl+c are handled by the model. While a value is shown, each key moves the end of
+// the idle time. One timer waits at a time, so that keys do not start a timer each.
 func (b browse) secretKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	switch msg.String() {
 	case "h", "left", "esc":
@@ -304,8 +314,11 @@ func (b browse) secretKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	b.sec, cmd = b.sec.key(msg)
 	b.sec = b.sec.scroll(b.secretSize())
 	if b.sec.anyShown() {
-		b.sec.idle++
-		cmd = tea.Batch(cmd, b.clock.after(b.hideAfter, idleMsg{gen: b.gen, seq: b.seq, n: b.sec.idle}))
+		b.sec.idleAt = b.clock.now().Add(b.hideAfter)
+		if !b.sec.waiting {
+			b.sec.waiting = true
+			cmd = tea.Batch(cmd, b.clock.after(b.hideAfter, idleMsg{gen: b.gen, seq: b.seq}))
+		}
 	}
 	return b, cmd
 }

@@ -431,6 +431,35 @@ func TestSecretHideAfterIdle(t *testing.T) {
 	}
 }
 
+// TestSecretOneIdleTimer checks that key presses while a value is shown do not each start a
+// timer: one timer waits, and it waits again for the rest of the idle time when it fires early.
+func TestSecretOneIdleTimer(t *testing.T) {
+	clk, tm, f := openIdle(t, 30*time.Second)
+	f.waitFor(t, "password")
+	tm.Send(enter)
+	f.waitFor(t, "VAL-PASS-2")
+	for range 10 {
+		tm.Send(keyJ)
+		tm.Send(keyK)
+	}
+	f.waitFor(t, "> password")
+	time.Sleep(50 * time.Millisecond)
+	if n := clk.Waits(); n != 1 {
+		t.Errorf("%d timers wait; want 1", n)
+	}
+	clk.Advance(20 * time.Second)
+	tm.Send(keyJ)
+	f.waitFor(t, "> username")
+	clk.Advance(20 * time.Second) // the timer fires at 30 s; the last key was at 20 s
+	stillShown(t, f, "before the idle time after the last key")
+	if n := clk.Waits(); n != 1 {
+		t.Errorf("%d timers wait after the early timer; want 1", n)
+	}
+	clk.Advance(10 * time.Second)
+	f.waitGone(t, "VAL-PASS-2")
+	finish(t, tm, keyQ)
+}
+
 func TestSecretDefaultHideAfter(t *testing.T) {
 	clk, tm, f := openIdle(t, 0)
 	f.waitFor(t, "password")
@@ -447,7 +476,7 @@ func TestCopyHelpLine(t *testing.T) {
 	_, tm, f := openSecret(t, secrets(map[string]bao.Secret{"app/db": dbSecret}))
 	f.waitFor(t, "password")
 	tm.Send(tea.KeyPressMsg{Code: 'y', Text: "y"})
-	f.waitFor(t, "copied password")
+	f.waitFor(t, "sent password to the clipboard")
 	tm.Send(keyJ)
 	f.waitFor(t, "y copy")
 	finish(t, tm, keyQ)
@@ -500,7 +529,7 @@ func TestCopyNoteLongKey(t *testing.T) {
 	_, tm, f := openSecret(t, secrets(map[string]bao.Secret{"app/db": {Version: 1, Data: map[string]any{long: "VAL-LONG"}}}))
 	f.waitFor(t, "kkkk")
 	tm.Send(tea.KeyPressMsg{Code: 'y', Text: "y"})
-	f.waitFor(t, "copied kkkk")
+	f.waitFor(t, "sent kkkk")
 	for _, line := range strings.Split(f.current(), "\n") {
 		if w := lipgloss.Width(line); w > 80 {
 			t.Errorf("a line is %d cells wide, want at most 80", w)
@@ -520,4 +549,21 @@ func TestSecretNegativeHideAfter(t *testing.T) {
 	clk.Advance(time.Second)
 	f.waitGone(t, "VAL-PASS-2")
 	finish(t, tm, keyQ)
+}
+
+// TestSecretLongKeysStayDifferent checks that two long keys with the same start look different,
+// in the key list and in the note after y.
+func TestSecretLongKeysStayDifferent(t *testing.T) {
+	s := bao.Secret{Version: 1, Data: map[string]any{
+		"database_connection_password_primary": "VAL-P",
+		"database_connection_password_replica": "VAL-R",
+	}}
+	_, tm, f := openSecret(t, secrets(map[string]bao.Secret{"app/db": s}))
+	f.waitFor(t, "primary")
+	f.waitFor(t, "replica")
+	tm.Send(keyJ)
+	tm.Send(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	f.waitFor(t, "_replica to the clipboard")
+	finish(t, tm, keyQ)
+	noValue(t, f)
 }

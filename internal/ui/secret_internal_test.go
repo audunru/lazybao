@@ -44,12 +44,12 @@ func TestCopyCommand(t *testing.T) {
 
 func TestCopyHelpLineAndUnencodable(t *testing.T) {
 	v, _ := viewOf(map[string]any{"a": "x"}).key(press("y"))
-	if got := v.help(); got != "copied a" {
+	if got := v.help(); got != "sent a to the clipboard" {
 		t.Errorf("help = %q", got)
 	}
 	v, _ = v.key(press("j"))
-	if got := v.help(); got == "copied a" {
-		t.Error("help still says copied after the next key")
+	if got := v.help(); got == "sent a to the clipboard" {
+		t.Error("help still has the copy note after the next key")
 	}
 	v, cmd := viewOf(map[string]any{"a": make(chan int)}).key(press("y"))
 	if cmd != nil {
@@ -84,5 +84,23 @@ func TestNoCopyWithoutValue(t *testing.T) {
 	_, cmd := newSecretView("m", "p").key(press("y"))
 	if cmd != nil {
 		t.Error("loading: y gave a command")
+	}
+}
+
+func TestCutMiddle(t *testing.T) {
+	tests := []struct {
+		in    string
+		width int
+		want  string
+	}{
+		{"short", 24, "short"},
+		{"database_connection_password_primary", 24, "database_con…ord_primary"},
+		{"abcdef", 5, "ab…ef"},
+		{"日本語の長いキー", 7, "日…キー"},
+	}
+	for _, tt := range tests {
+		if got := cutMiddle(tt.in, tt.width); got != tt.want {
+			t.Errorf("cutMiddle(%q, %d) = %q, want %q", tt.in, tt.width, got, tt.want)
+		}
 	}
 }
