@@ -34,9 +34,18 @@ var dbSecret = bao.Secret{Version: 1, Data: map[string]any{"username": "VAL-USER
 // Read results.
 func openSecret(t *testing.T, read func(context.Context, string, string) (bao.Secret, error)) (*fakeClient, *teatest.TestModel, *frames) {
 	t.Helper()
+	return openSecretWith(t, read, func(c *fakeClient) tea.Model { return ui.New(c, ui.Options{Mounts: []string{"secret"}}) })
+}
+
+// openSecretWith is openSecret with the model that newModel makes.
+func openSecretWith(t *testing.T, read func(context.Context, string, string) (bao.Secret, error),
+	newModel func(*fakeClient) tea.Model,
+) (*fakeClient, *teatest.TestModel, *frames) {
+	t.Helper()
 	c := browseClient(nil, listing(map[string][]string{"": {"app/"}, "app/": {"db", "types"}}))
 	c.read = read
-	tm, f := startWith(t, c, ui.Options{Mounts: []string{"secret"}})
+	m, f := record(newModel(c))
+	tm := teatest.NewTestModel(t, m, teatest.WithInitialTermSize(80, 24))
 	f.waitFor(t, "secret/")
 	tm.Send(enter)
 	f.waitFor(t, "app/")
@@ -378,4 +387,58 @@ func TestSecretSlashAndGIgnored(t *testing.T) {
 	if strings.Contains(last, "go to:") || strings.Contains(last, "enter keep") {
 		t.Error("an input opened in key focus")
 	}
+}
+
+// openIdle opens db with a fake clock and hideAfter.
+func openIdle(t *testing.T, hideAfter time.Duration) (*ui.FakeClock, *teatest.TestModel, *frames) {
+	t.Helper()
+	clk := ui.NewFakeClock()
+	_, tm, f := openSecretWith(t, secrets(map[string]bao.Secret{"app/db": dbSecret}), func(c *fakeClient) tea.Model {
+		return ui.NewWithClock(c, ui.Options{Mounts: []string{"secret"}, HideAfter: hideAfter}, clk)
+	})
+	return clk, tm, f
+}
+
+// stillShown fails when the last frame does not show the password value after a short wait. The
+// message names no value.
+func stillShown(t *testing.T, f *frames, when string) {
+	t.Helper()
+	time.Sleep(50 * time.Millisecond)
+	if !strings.Contains(f.current(), "VAL-PASS-2") {
+		t.Fatal("the password value is hidden " + when)
+	}
+}
+
+func TestSecretHideAfterIdle(t *testing.T) {
+	clk, tm, f := openIdle(t, 30*time.Second)
+	f.waitFor(t, "password")
+	tm.Send(enter)
+	f.waitFor(t, "VAL-PASS-2")
+	clk.Advance(29 * time.Second)
+	stillShown(t, f, "before the idle time")
+	tm.Send(keyJ)
+	f.waitFor(t, "> username")
+	clk.Advance(29 * time.Second)
+	stillShown(t, f, "after the timer of an earlier key")
+	clk.Advance(2 * time.Second)
+	f.waitGone(t, "VAL-PASS-2")
+	if !strings.Contains(f.current(), "> username") {
+		t.Error("the cursor is not on username after the idle hide")
+	}
+	finish(t, tm, keyQ)
+	if strings.Contains(f.current(), "VAL-") {
+		t.Error("a value shows after the idle hide")
+	}
+}
+
+func TestSecretDefaultHideAfter(t *testing.T) {
+	clk, tm, f := openIdle(t, 0)
+	f.waitFor(t, "password")
+	tm.Send(enter)
+	f.waitFor(t, "VAL-PASS-2")
+	clk.Advance(29 * time.Second)
+	stillShown(t, f, "before the default idle time")
+	clk.Advance(time.Second)
+	f.waitGone(t, "VAL-PASS-2")
+	finish(t, tm, keyQ)
 }

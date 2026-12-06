@@ -245,3 +245,31 @@ func TestHelpListsMount(t *testing.T) {
 		t.Errorf("stdout = %q, want it to contain -mount", out.String())
 	}
 }
+
+func TestHideAfterFlag(t *testing.T) {
+	for _, v := range []string{"0s", "-1s"} {
+		var out, errOut bytes.Buffer
+		if code := run([]string{"--hide-after", v}, os.Stdin, &out, &errOut); code != 2 {
+			t.Fatalf("%q: exit code = %d, want 2", v, code)
+		}
+		if !strings.Contains(errOut.String(), "--hide-after") {
+			t.Errorf("%q: stderr = %q, want it to contain --hide-after", v, errOut.String())
+		}
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"--hide-after", "x"}, os.Stdin, &out, &errOut); code != 2 {
+		t.Fatalf("x: exit code = %d, want 2", code)
+	}
+}
+
+func TestHelpListsHideAfter(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"--help"}, os.Stdin, &out, &errOut); code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	for _, want := range []string{"-hide-after", "(default 30s)"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("stdout = %q, want it to contain %q", out.String(), want)
+		}
+	}
+}

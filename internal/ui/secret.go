@@ -42,6 +42,7 @@ type secretView struct {
 	shown       []bool   // shown[i] is true when the value of keys[i] is shown
 	cursor      int
 	top         int // the first visible line of the key list
+	idle        int // the idle number: each key while a value is shown adds one
 }
 
 // newSecretView is the view of mount/path while it loads.
@@ -91,7 +92,13 @@ func (v secretView) key(msg tea.KeyPressMsg) (secretView, tea.Cmd) {
 }
 
 // anyShown reports whether a value is shown.
-func (v secretView) anyShown() bool { return slices.Contains(v.shown, true) } //nolint:unused // the idle hide uses it (next task)
+func (v secretView) anyShown() bool { return slices.Contains(v.shown, true) }
+
+// hideAll gives the view with all values hidden.
+func (v secretView) hideAll() secretView {
+	v.shown = make([]bool, len(v.keys))
+	return v
+}
 
 // help is the help line in key focus.
 func (v secretView) help() string { return "enter show · a show all · y copy · h back · q quit" }

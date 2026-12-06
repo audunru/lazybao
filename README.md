@@ -62,6 +62,9 @@ show them.
 | `h`, `←`, `esc` | back to the tree. The values are hidden and dropped |
 | `q`, `ctrl+c` | quit |
 
+Shown values hide after 30 s with no key press. `--hide-after` sets that idle time, for example
+`--hide-after 1m`.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

@@ -65,6 +65,8 @@ type model struct {
 	browse        browse
 	// gen counts the logins; a result of the browse screen of an earlier login is dropped.
 	gen int
+	// clock makes the waits of the idle hide.
+	clock clock
 }
 
 // Options are the settings of the UI.
@@ -72,10 +74,19 @@ type Options struct {
 	// Mounts are the KV v2 mounts to show. When it is empty, the UI lists the mounts that the
 	// token can see.
 	Mounts []string
+	// HideAfter is the idle time after which the shown values are hidden. 0 means 30 s.
+	HideAfter time.Duration
 }
 
 // New returns the root model. It starts with the login screen when c has no token.
 func New(c bao.Client, opts Options) tea.Model {
+	return newModel(c, opts, realClock{})
+}
+
+func newModel(c bao.Client, opts Options, clk clock) tea.Model {
+	if opts.HideAfter == 0 {
+		opts.HideAfter = defaultHideAfter
+	}
 	in := textinput.New()
 	in.Prompt = ""
 	// The token is not shown, not even as mask characters: its length stays hidden too.
@@ -85,7 +96,10 @@ func New(c bao.Client, opts Options) tea.Model {
 	in.KeyMap.Paste.SetEnabled(false)
 	in.Focus()
 	ctx, cancel := context.WithCancel(context.Background())
-	m := model{client: c, opts: opts, state: login, input: in, ctx: ctx, cancel: cancel, width: 80, height: 24}
+	m := model{
+		client: c, opts: opts, state: login, input: in, ctx: ctx, cancel: cancel, width: 80, height: 24,
+		clock: clk,
+	}
 	if c.HasToken() {
 		m.state = connecting
 	}
@@ -125,7 +139,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !msg.recheck {
 			// A new login makes the tree again; the check at expiry keeps it.
 			m.gen++
-			m.browse, load = newBrowse(m.ctx, m.client, m.opts, m.gen)
+			m.browse, load = newBrowse(m.ctx, m.client, m.opts, m.gen, m.clock)
 			m.browse, _ = m.browse.update(m.browseSize())
 		}
 		if msg.info.NoExpiry {

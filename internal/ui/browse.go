@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -52,11 +53,14 @@ type browse struct {
 	sec   secretView
 	seq   int
 	width int // the width of the browse area
+	// clock and hideAfter are for the idle hide of the shown values.
+	clock     clock
+	hideAfter time.Duration
 }
 
 // newBrowse makes the browse screen for login gen. With opts.Mounts it makes no request; else the
-// command lists the mounts.
-func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int) (browse, tea.Cmd) {
+// command lists the mounts. clk makes the waits of the idle hide.
+func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int, clk clock) (browse, tea.Cmd) {
 	in := textinput.New()
 	in.Prompt = "/"
 	// As in the token field: no ctrl+v, which reads the clipboard with an external program.
@@ -67,7 +71,10 @@ func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int) (browse
 	st := g.Styles()
 	st.Focused.Prompt, st.Blurred.Prompt = lipgloss.NewStyle(), lipgloss.NewStyle()
 	g.SetStyles(st)
-	b := browse{client: c, ctx: ctx, gen: gen, tree: newTree(opts.Mounts), visible: 1, filter: in, goTo: g}
+	b := browse{
+		client: c, ctx: ctx, gen: gen, tree: newTree(opts.Mounts), visible: 1, filter: in, goTo: g,
+		clock: clk, hideAfter: opts.HideAfter,
+	}
 	if len(opts.Mounts) > 0 {
 		return b, nil
 	}
@@ -139,6 +146,11 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 			return b, nil
 		}
 		b.sec = b.sec.loaded(msg.s, msg.err).scroll(b.secretSize())
+	case idleMsg:
+		// The focus and the cursor stay.
+		if msg.gen == b.gen && msg.seq == b.seq && msg.n == b.sec.idle && b.focus == keysFocus {
+			b.sec = b.sec.hideAll().scroll(b.secretSize())
+		}
 	case tea.PasteMsg:
 		if b.going {
 			return b.goInput(msg)
@@ -280,7 +292,8 @@ func (b browse) open(n *node) (browse, tea.Cmd) {
 }
 
 // secretKey handles a key in key focus. Back to the tree drops the secret, not only the shown
-// values. q and ctrl+c are handled by the model.
+// values. q and ctrl+c are handled by the model. While a value is shown, each key starts the idle
+// timer again.
 func (b browse) secretKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	switch msg.String() {
 	case "h", "left", "esc":
@@ -290,6 +303,10 @@ func (b browse) secretKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	var cmd tea.Cmd
 	b.sec, cmd = b.sec.key(msg)
 	b.sec = b.sec.scroll(b.secretSize())
+	if b.sec.anyShown() {
+		b.sec.idle++
+		cmd = tea.Batch(cmd, b.clock.after(b.hideAfter, idleMsg{gen: b.gen, seq: b.seq, n: b.sec.idle}))
+	}
 	return b, cmd
 }
 
