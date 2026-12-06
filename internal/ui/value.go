@@ -8,7 +8,7 @@ import (
 )
 
 // mask stands in for a hidden value.
-const mask = "••••••••" //nolint:unused // the secret view uses it (next task)
+const mask = "••••••••"
 
 // cleanValue keeps "\n", turns "\t" into a space, and removes all other control characters.
 func cleanValue(s string) string {

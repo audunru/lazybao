@@ -46,6 +46,12 @@ type browse struct {
 	goTo  textinput.Model
 	going bool
 	goErr string
+	// focus is the panel that gets the keys. sec is the secret of the right panel in key focus;
+	// seq counts its reads, so that the result of an earlier read is dropped.
+	focus focus
+	sec   secretView
+	seq   int
+	width int // the width of the browse area
 }
 
 // newBrowse makes the browse screen for login gen. With opts.Mounts it makes no request; else the
@@ -100,7 +106,9 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		// The size of the browse area; the borders of the panels take 2 lines.
 		b.visible = max(msg.Height-2, 1)
+		b.width = msg.Width
 		b.scroll()
+		b.sec = b.sec.scroll(b.secretSize())
 	case mountsMsg:
 		if msg.gen != b.gen {
 			return b, nil
@@ -126,6 +134,11 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 			}
 			b.tree.merge(n, msg.keys)
 		})
+	case readMsg:
+		if msg.gen != b.gen || msg.seq != b.seq || b.focus != keysFocus {
+			return b, nil
+		}
+		b.sec = b.sec.loaded(msg.s, msg.err).scroll(b.secretSize())
 	case tea.PasteMsg:
 		if b.going {
 			return b.goInput(msg)
@@ -134,6 +147,9 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 			return b.filterInput(msg)
 		}
 	case tea.KeyPressMsg:
+		if b.focus == keysFocus {
+			return b.secretKey(msg)
+		}
 		if b.going {
 			return b.goKey(msg)
 		}
@@ -223,8 +239,11 @@ func (b browse) key(key string) (browse, tea.Cmd) {
 		b.cursor = max(b.cursor-1, 0)
 	case "enter", "l", "right":
 		// An open folder is listed too when it is not loaded (g opened it) or its LIST failed.
-		if r.n == nil || r.n.kind == secretKind {
+		if r.n == nil {
 			return b, nil
+		}
+		if r.n.kind == secretKind {
+			return b.open(r.n)
 		}
 		r.n.open = true
 		if r.n.state == notLoaded || r.n.state == failed {
@@ -247,6 +266,44 @@ func (b browse) key(key string) (browse, tea.Cmd) {
 	}
 	b.scroll()
 	return b, nil
+}
+
+// open starts the read of the secret n and moves the focus to its keys.
+func (b browse) open(n *node) (browse, tea.Cmd) {
+	b.seq++
+	b.focus, b.sec = keysFocus, newSecretView(n.mount, n.path)
+	c, ctx, gen, seq, mount, path := b.client, b.ctx, b.gen, b.seq, n.mount, n.path
+	return b, func() tea.Msg {
+		s, err := c.Read(ctx, mount, path)
+		return readMsg{gen: gen, seq: seq, s: s, err: err}
+	}
+}
+
+// secretKey handles a key in key focus. Back to the tree drops the secret, not only the shown
+// values. q and ctrl+c are handled by the model.
+func (b browse) secretKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
+	switch msg.String() {
+	case "h", "left", "esc":
+		b.focus, b.sec = treeFocus, secretView{}
+		return b, nil
+	}
+	var cmd tea.Cmd
+	b.sec, cmd = b.sec.key(msg)
+	b.sec = b.sec.scroll(b.secretSize())
+	return b, cmd
+}
+
+// secretSize is the size of the inside of the right panel: without the borders and the left
+// padding.
+func (b browse) secretSize() (width, height int) {
+	_, rightW := panelWidths(b.width)
+	return rightW - 3, b.visible
+}
+
+// panelWidths gives the widths of the left and the right panel in a browse area of width.
+func panelWidths(width int) (left, right int) {
+	left = max(width/3, 24)
+	return left, max(width-left, 4)
 }
 
 // folderOfCursor is the full path of the folder of the cursor row, for the go-to input.
@@ -388,8 +445,7 @@ func index(rows []row, n *node) int {
 // view renders the two panels in width × height.
 func (b browse) view(width, height int) string {
 	height = max(height, 3)
-	leftW := max(width/3, 24)
-	rightW := max(width-leftW, 4)
+	leftW, rightW := panelWidths(width)
 	inner := height - 2
 	// MaxHeight cuts a right panel with wrapped lines, so that the screen keeps its size.
 	panel := lipgloss.NewStyle().Border(lipgloss.NormalBorder()).Height(height).MaxHeight(height)
@@ -432,6 +488,9 @@ func (b browse) view(width, height int) string {
 		r += "\n\n"
 	}
 	r += splitLong(detail, rightW-3)
+	if b.focus == keysFocus {
+		r = b.sec.view(rightW-3, inner)
+	}
 	return lipgloss.JoinHorizontal(lipgloss.Top,
 		treePanel(title, left, leftW, height), panel.Width(rightW).PaddingLeft(1).Render(r))
 }

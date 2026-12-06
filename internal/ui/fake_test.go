@@ -92,7 +92,6 @@ func (f *fakeClient) listCalls() []string {
 	return append([]string(nil), f.listed...)
 }
 
-//nolint:unused // used by the secret view tests in a later task
 func (f *fakeClient) readCalls() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()

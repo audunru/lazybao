@@ -3,7 +3,8 @@
 A terminal UI for OpenBao KV v2 secrets. It is modelled on the OpenBao web UI.
 
 **Status: Not ready for use.** The program connects to OpenBao and logs in with a token. It
-can browse the paths. It cannot show secrets yet. There is no release yet.
+can browse the paths and show the current version of a secret. It cannot change secrets yet.
+There is no release yet.
 
 ## Build from source
 
@@ -46,6 +47,20 @@ than once. lazybao then shows only these mounts and does not list them.
 | `g` | go to a path that you type |
 | `esc` | cancel the input, or clear the filter |
 | `q`, `ctrl+c` | quit. While an input has focus, `q` types a `q`: use `ctrl+c` to quit |
+
+## View
+
+`enter` on a secret opens its current version on the right. The values are hidden until you
+show them.
+
+| Key | Action |
+|---|---|
+| `j`/`k`, `↓`/`↑` | move the cursor |
+| `enter` | show or hide the value at the cursor |
+| `a` | show all values; when all are shown, hide all |
+| `y` | copy the value at the cursor |
+| `h`, `←`, `esc` | back to the tree. The values are hidden and dropped |
+| `q`, `ctrl+c` | quit |
 
 ## License
 

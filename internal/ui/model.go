@@ -204,6 +204,8 @@ func (m model) View() tea.View {
 		size := m.browseSize()
 		help := "j/k move · enter open · h close · / filter · g go to path · q quit"
 		switch {
+		case m.browse.focus == keysFocus:
+			help = m.browse.sec.help()
 		case m.browse.going:
 			help = "enter ok · esc cancel · ctrl+c quit"
 		case m.browse.filtering:

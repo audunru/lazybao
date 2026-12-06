@@ -118,3 +118,18 @@ func kindText(err error) string {
 	}
 	return fmt.Sprintf("the request failed (status %d)", be.Status)
 }
+
+// readError returns the text that the secret panel shows when its read fails. It never shows the
+// text of err.
+func readError(err error) string {
+	var be *bao.Error
+	if errors.As(err, &be) {
+		switch {
+		case be.Kind == bao.Denied:
+			return "permission denied"
+		case be.Status == 404:
+			return "no secret at this path"
+		}
+	}
+	return listError(err)
+}
