@@ -55,6 +55,10 @@ type secretView struct {
 	readOnly bool
 	ed       *editor // the open editor of a value; nil when it is closed
 	ask      askKind // the open question; askNone when no question shows
+	// saving is true while the write of the staged data runs. saveErr is the text of a failed
+	// save.
+	saving  bool
+	saveErr string
 }
 
 // newSecretView is the view of mount/path while it loads.
@@ -154,7 +158,7 @@ func (v secretView) view(width, height int) string {
 	switch {
 	case v.ask != askNone:
 		// The question takes the place of the key list, also of an open editor.
-		body, first, last = wrap(askText(v.ask), width), 0, 0
+		body, first, last = v.askLines(width), 0, 0
 	case v.ed != nil:
 		// The editor takes the place of the key list.
 		body, first, last = v.editorLines(width), 0, 0
@@ -193,6 +197,12 @@ func (v secretView) lines(width int) (head, body []string, first, last int) {
 		version += " · edit · " + strconv.Itoa(len(v.stagedKeys())) + " staged"
 	}
 	head = append(head, wrap(version, width)...)
+	if v.saving {
+		head = append(head, "saving…")
+	}
+	if v.saveErr != "" {
+		head = append(head, wrap(v.saveErr, width)...)
+	}
 	head = append(head, "")
 	if len(v.keys) == 0 {
 		return append(head, "no keys"), nil, 0, 0

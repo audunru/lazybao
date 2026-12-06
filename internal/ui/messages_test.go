@@ -113,3 +113,23 @@ func TestMountsError(t *testing.T) {
 		}
 	}
 }
+
+func TestSaveError(t *testing.T) {
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{&bao.Error{Kind: bao.Conflict, Status: 400}, "the secret changed after you read version 3. Your staged changes are kept: " +
+			"copy what you need, then press esc to discard and reload."},
+		{&bao.Error{Kind: bao.Denied, Status: 403}, "permission denied: this token cannot write here"},
+		{&bao.Error{Kind: bao.Unreachable}, "cannot save: OpenBao is not reachable"},
+		{&bao.Error{Kind: bao.Sealed, Status: 503}, "cannot save: OpenBao is sealed"},
+		{&bao.Error{Kind: bao.Other, Status: 500}, "cannot save: the request failed (status 500)"},
+		{errors.New("SECRET-VALUE-123"), "cannot save: the request failed"},
+	}
+	for _, c := range cases {
+		if got := saveError(c.err, 3); got != c.want {
+			t.Errorf("saveError(%v) = %q; want %q", c.err, got, c.want)
+		}
+	}
+}

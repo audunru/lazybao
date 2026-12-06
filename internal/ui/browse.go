@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -54,6 +55,8 @@ type browse struct {
 	focus focus
 	sec   secretView
 	seq   int
+	// saves counts the saves, so that the result of an earlier save is dropped.
+	saves int
 	width int // the width of the browse area
 	// clock and hideAfter are for the idle hide of the shown values.
 	clock     clock
@@ -89,9 +92,10 @@ func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int, clk clo
 }
 
 // inputActive reports whether an input has focus, so that q and ? are typed or are answers: the
-// filter, the go-to input, the editor of a value or a question.
+// filter, the go-to input, the editor of a value or a question. While a save runs, q and ? do
+// nothing too.
 func (b browse) inputActive() bool {
-	return b.treeInput() || b.focus == keysFocus && (b.sec.editorOpen() || b.sec.ask != askNone)
+	return b.treeInput() || b.focus == keysFocus && (b.sec.editorOpen() || b.sec.ask != askNone || b.sec.saving)
 }
 
 // asksQuit reports whether quit must go to the secret view: to ask the quit question when there
@@ -164,6 +168,16 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 			return b, nil
 		}
 		b.sec = b.sec.loaded(msg.s, msg.err).scroll(b.secretSize())
+	case writeMsg:
+		if msg.save != b.saves || !b.sec.saving {
+			return b, nil
+		}
+		b.sec = b.sec.saved(msg.version, msg.err).scroll(b.secretSize())
+		// Denied can be a dead token: the model checks it.
+		var be *bao.Error
+		if errors.As(msg.err, &be) && be.Kind == bao.Denied {
+			return b, func() tea.Msg { return recheckMsg{} }
+		}
 	case idleMsg:
 		if msg.gen != b.gen || msg.seq != b.seq || b.focus != keysFocus {
 			return b, nil
@@ -339,6 +353,9 @@ func (b browse) secretKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	if b.sec.ask != askNone {
 		return b.answer(msg)
 	}
+	if b.sec.saving && !key.Matches(msg, keyCtrlC) {
+		return b, nil
+	}
 	switch {
 	// q in the editor is typed. ctrl+c comes here only when there are changes.
 	case key.Matches(msg, keyCtrlC) || !b.sec.editorOpen() && key.Matches(msg, keyQuit):
@@ -382,8 +399,23 @@ func (b browse) answer(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 		b.focus, b.sec = treeFocus, secretView{}
 	case askQuit:
 		return b, func() tea.Msg { return quitMsg{} }
+	case askSave:
+		return b.save()
 	}
 	return b, nil
+}
+
+// save starts the write of the staged data: a full write with cas set to the version that the
+// user read.
+func (b browse) save() (browse, tea.Cmd) {
+	b.saves++
+	b.sec.saving, b.sec.saveErr = true, ""
+	c, ctx, save := b.client, b.ctx, b.saves
+	mount, path, data, cas := b.sec.mount, b.sec.path, b.sec.staged, b.sec.s.Version
+	return b, func() tea.Msg {
+		version, err := c.Write(ctx, mount, path, data, cas)
+		return writeMsg{save: save, version: version, err: err}
+	}
 }
 
 // secretSize is the size of the inside of the right panel: without the borders and the left

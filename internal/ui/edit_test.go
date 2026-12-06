@@ -1,7 +1,9 @@
 package ui_test
 
 import (
+	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -410,4 +412,233 @@ func TestQuitQuestionAfterCopy(t *testing.T) {
 	tm.Send(keyQ)
 	f.waitFor(t, "y yes · any other key: no")
 	finish(t, tm, keyY)
+}
+
+var keyS = tea.KeyPressMsg{Code: 's', Text: "s"}
+
+// stageTwo opens db, starts edit mode and stages new values of password and username. The typed
+// values start with VAL-, so that noValue finds them.
+func stageTwo(t *testing.T) (*fakeClient, *teatest.TestModel, *frames) {
+	t.Helper()
+	c, tm, f := stageOne(t)
+	tm.Send(keyJ)
+	tm.Send(enter)
+	f.waitFor(t, "edit username")
+	tm.Send(keyCtrlU)
+	typeText(tm, "VAL-NEW-2")
+	tm.Send(enter)
+	f.waitFor(t, "· edit · 2 staged")
+	return c, tm, f
+}
+
+// openSave opens types with data (version 1) and write as the Write of the fake, starts edit
+// mode and stages a new value of k, the first key.
+func openSave(t *testing.T, data map[string]any, k string,
+	write func(context.Context, string, string, map[string]any, int) (int, error),
+) (*fakeClient, *teatest.TestModel, *frames) {
+	t.Helper()
+	c, tm, f := openSecret(t, secrets(map[string]bao.Secret{"app/db": dbSecret, "app/types": {Version: 1, Data: data}}))
+	c.write = write
+	f.waitFor(t, "password")
+	tm.Send(keyH)
+	f.waitGone(t, "password")
+	tm.Send(keyJ)
+	f.waitFor(t, "secret/app/types")
+	tm.Send(enter)
+	f.waitFor(t, "version 1")
+	tm.Send(keyE)
+	f.waitFor(t, "· edit")
+	tm.Send(enter)
+	f.waitFor(t, "edit "+k)
+	tm.Send(keyCtrlU)
+	typeText(tm, "VAL-NEW-1")
+	tm.Send(enter)
+	f.waitFor(t, "· edit · 1 staged")
+	return c, tm, f
+}
+
+// saveFails gives a Write that fails with err.
+func saveFails(err error) func(context.Context, string, string, map[string]any, int) (int, error) {
+	return func(context.Context, string, string, map[string]any, int) (int, error) { return 0, err }
+}
+
+func TestSaveNothingStaged(t *testing.T) {
+	c, tm, f := openSecret(t, secrets(map[string]bao.Secret{"app/db": dbSecret}))
+	f.waitFor(t, "password")
+	tm.Send(keyE)
+	f.waitFor(t, "· edit")
+	tm.Send(keyS)
+	f.waitUntil(t, "with the note in the help line", func(frame string) bool {
+		return lastLine(frame) == "nothing to save"
+	})
+	finish(t, tm, keyQ)
+	if n := len(c.writeCalls()); n != 0 {
+		t.Errorf("%d writes; want 0", n)
+	}
+}
+
+func TestSaveDiffHasNoValues(t *testing.T) {
+	_, tm, f := stageTwo(t)
+	from := f.count()
+	tm.Send(keyS)
+	f.waitFor(t, "Save version 2?")
+	f.waitFor(t, "changed  password")
+	f.waitFor(t, "changed  username")
+	f.waitFor(t, "y yes · any other key: no")
+	tm.Send(keyN)
+	f.waitGone(t, "Save version 2?")
+	quitWithChanges(t, tm)
+	// The editors showed the values before the save question; the question shows none.
+	if f.anySince(from, "VAL-") {
+		t.Error("a frame of the save question shows a value")
+	}
+}
+
+func TestSaveNoWritesNothing(t *testing.T) {
+	for name, k := range map[string]tea.KeyPressMsg{"n": keyN, "enter": enter, "esc": keyEsc, "q": keyQ} {
+		t.Run(name, func(t *testing.T) {
+			c, tm, f := stageTwo(t)
+			tm.Send(keyS)
+			f.waitFor(t, "Save version 2?")
+			tm.Send(k)
+			f.waitGone(t, "Save version 2?")
+			f.waitFor(t, "· edit · 2 staged")
+			quitWithChanges(t, tm)
+			if n := len(c.writeCalls()); n != 0 {
+				t.Errorf("%d writes; want 0", n)
+			}
+		})
+	}
+}
+
+func TestSaveWritesOnce(t *testing.T) {
+	data := map[string]any{
+		"str": "VAL-STR", "t-num": json.Number("3.50"), "t-bool": true, "t-nil": nil,
+		"t-list": []any{"VAL-L", json.Number("1")}, "t-map": map[string]any{"k": "VAL-M"},
+	}
+	release := make(chan struct{})
+	c, tm, f := openSave(t, data, "str", func(_ context.Context, _, _ string, _ map[string]any, cas int) (int, error) {
+		<-release
+		return cas + 1, nil
+	})
+	tm.Send(keyS)
+	f.waitFor(t, "Save version 2?")
+	tm.Send(keyY)
+	f.waitFor(t, "saving…")
+	// The keys while the save runs do nothing.
+	tm.Send(keyS)
+	tm.Send(keyY)
+	close(release)
+	f.waitGone(t, "saving…")
+	f.waitFor(t, "version 2")
+	f.waitUntil(t, "with the note in the help line", func(frame string) bool {
+		return lastLine(frame) == "saved version 2"
+	})
+	if strings.Contains(f.current(), "· edit") {
+		t.Error("edit mode did not end after the save")
+	}
+	finish(t, tm, keyQ)
+	writes := c.writeCalls()
+	if len(writes) != 1 {
+		t.Fatalf("%d writes; want 1", len(writes))
+	}
+	w := writes[0]
+	if w.CAS != 1 || w.Path != "secret/app/types" {
+		t.Errorf("write of %s with cas %d; want secret/app/types with cas 1", w.Path, w.CAS)
+	}
+	if len(w.Data) != len(data) {
+		t.Errorf("the write has %d keys; want %d", len(w.Data), len(data))
+	}
+	for k, v := range data {
+		if k != "str" && !reflect.DeepEqual(w.Data[k], v) {
+			t.Errorf("the write changed the untouched key %s", k)
+		}
+	}
+	if w.Data["str"] != "VAL-NEW-1" {
+		t.Error("the write does not have the staged value of str")
+	}
+}
+
+func TestSaveConflict(t *testing.T) {
+	c, tm, f := openSave(t, map[string]any{"k": "VAL-1"}, "k", saveFails(&bao.Error{Kind: bao.Conflict, Status: 400}))
+	tm.Send(keyS)
+	f.waitFor(t, "Save version 2?")
+	tm.Send(keyY)
+	f.waitFor(t, "changed after you read version 1")
+	f.waitFor(t, "· edit · 1 staged")
+	tm.Send(keyEsc)
+	f.waitFor(t, askDiscardText)
+	tm.Send(keyY)
+	f.waitGone(t, "· edit")
+	finish(t, tm, keyQ)
+	if reads := c.readCalls(); len(reads) != 3 || reads[2] != "secret/app/types" {
+		t.Errorf("reads %q; want a second read of secret/app/types", reads)
+	}
+}
+
+func TestSaveDeniedLiveToken(t *testing.T) {
+	c, tm, f := openSave(t, map[string]any{"k": "VAL-1"}, "k", saveFails(&bao.Error{Kind: bao.Denied, Status: 403}))
+	before := len(c.lookups())
+	tm.Send(keyS)
+	f.waitFor(t, "Save version 2?")
+	tm.Send(keyY)
+	f.waitFor(t, "this token cannot write here")
+	deadline := time.Now().Add(2 * time.Second)
+	for len(c.lookups()) <= before && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if n := len(c.lookups()); n != before+1 {
+		t.Errorf("%d token lookups after the save; want %d", n, before+1)
+	}
+	f.waitFor(t, "· edit · 1 staged")
+	f.waitFor(t, "this token cannot write here")
+	quitWithChanges(t, tm)
+}
+
+func TestSaveOtherError(t *testing.T) {
+	c, tm, f := openSave(t, map[string]any{"k": "VAL-1"}, "k", saveFails(&bao.Error{Kind: bao.Unreachable}))
+	tm.Send(keyS)
+	f.waitFor(t, "Save version 2?")
+	tm.Send(keyY)
+	f.waitFor(t, "OpenBao is not reachable")
+	f.waitFor(t, "· edit · 1 staged")
+	tm.Send(keyS)
+	f.waitFor(t, "Save version 2?")
+	tm.Send(keyY)
+	f.waitFor(t, "OpenBao is not reachable")
+	quitWithChanges(t, tm)
+	if n := len(c.writeCalls()); n != 2 {
+		t.Errorf("%d writes; want 2", n)
+	}
+}
+
+func TestSaveDiffLongKey(t *testing.T) {
+	long := strings.Repeat("k", 60)
+	_, tm, f := openSave(t, map[string]any{long: "VAL-1"}, "kkkkkkkkkkk", nil)
+	tm.Send(keyS)
+	f.waitFor(t, "Save version 2?")
+	f.waitUntil(t, "with the cut key in the diff and at most 80 cells wide", func(frame string) bool {
+		for l := range strings.SplitSeq(frame, "\n") {
+			if strings.Contains(l, "changed  k") {
+				return maxLineWidth(frame) <= 80 && strings.Contains(l, "…")
+			}
+		}
+		return false
+	})
+	tm.Send(keyN)
+	f.waitGone(t, "Save version 2?")
+	quitWithChanges(t, tm)
+}
+
+func TestSaveQuestionResize(t *testing.T) {
+	_, tm, f := stageTwo(t)
+	tm.Send(keyS)
+	f.waitFor(t, "Save version 2?")
+	tm.Send(tea.WindowSizeMsg{Width: 50, Height: 15})
+	f.waitUntil(t, "is at most 50 cells wide", func(frame string) bool {
+		return maxLineWidth(frame) <= 50 && strings.Contains(frame, "Save version 2?")
+	})
+	tm.Send(keyN)
+	f.waitGone(t, "Save version 2?")
+	quitWithChanges(t, tm)
 }

@@ -103,6 +103,13 @@ func (v secretView) editKey(msg tea.KeyPressMsg) (secretView, bool) {
 	switch {
 	case key.Matches(msg, keyEnter):
 		return v.openEditor(), true
+	case key.Matches(msg, keySave):
+		if len(v.stagedKeys()) == 0 {
+			v.note = "nothing to save"
+		} else {
+			v.ask = askSave
+		}
+		return v, true
 	case key.Matches(msg, keyDiscard):
 		if v.hasChanges() {
 			v.ask = askDiscard
@@ -305,12 +312,22 @@ const (
 	answerYes
 )
 
-// askText gives the text of the question k.
-func askText(k askKind) string {
-	if k == askQuit {
-		return "Quit and discard the staged changes? y/N"
+// askLines gives the lines of the open question in width. The save question lists the staged
+// keys, never a value.
+func (v secretView) askLines(width int) []string {
+	switch v.ask {
+	case askQuit:
+		return wrap("Quit and discard the staged changes? y/N", width)
+	case askDiscard, askLeave:
+		return wrap("Discard the staged changes? y/N", width)
+	case askSave:
+		out := []string{cut("Save version "+strconv.Itoa(v.s.Version+1)+"?", width), ""}
+		for _, k := range v.stagedKeys() {
+			out = append(out, cut("  changed  "+cutMiddle(clean(k), keyMax), width))
+		}
+		return out
 	}
-	return "Discard the staged changes? y/N"
+	return nil
 }
 
 // answer closes the open question with the answer msg. y is yes, and in the quit question a second
@@ -322,4 +339,30 @@ func (v secretView) answer(msg tea.KeyPressMsg) (secretView, askResult) {
 		return v, answerYes
 	}
 	return v, answerNo
+}
+
+// writeMsg is the result of Write. save is the save number of browse. It is not keyed by the
+// login: a save that ends during a new login still gives its result.
+type writeMsg struct {
+	save    int
+	version int
+	err     error
+}
+
+// recheckMsg asks the model to check the token after a Denied save. A dead token goes to the
+// login screen; with a live token nothing more happens.
+type recheckMsg struct{}
+
+// saved gives the view with the result of the save. On success the staged data is the data of
+// the new version, edit mode ends and all values hide. No read follows: the server has what was
+// sent. On an error the staged changes and edit mode stay.
+func (v secretView) saved(version int, err error) secretView {
+	v.saving = false
+	if err != nil {
+		v.saveErr = saveError(err, v.s.Version)
+		return v
+	}
+	v.s.Data, v.s.Version, v.saveErr = v.staged, version, ""
+	v.note = "saved version " + strconv.Itoa(version)
+	return v.stopEdit().hideAll()
 }

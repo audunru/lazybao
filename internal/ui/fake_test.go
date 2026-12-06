@@ -254,3 +254,22 @@ func (f *frames) waitUntil(t *testing.T, what string, ok func(frame string) bool
 func lastLine(frame string) string {
 	return frame[strings.LastIndex(frame, "\n")+1:]
 }
+
+// count is the number of frames so far, for anySince.
+func (f *frames) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.all)
+}
+
+// anySince reports whether a frame after the first from frames contains s.
+func (f *frames) anySince(from int, s string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, v := range f.all[from:] {
+		if strings.Contains(v, s) {
+			return true
+		}
+	}
+	return false
+}

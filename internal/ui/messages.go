@@ -133,3 +133,19 @@ func readError(err error) string {
 	}
 	return listError(err)
 }
+
+// saveError returns the text that the secret panel shows when a save fails. version is the
+// version that the user read. It never shows the text of err.
+func saveError(err error, version int) string {
+	var be *bao.Error
+	if errors.As(err, &be) {
+		switch be.Kind {
+		case bao.Conflict:
+			return fmt.Sprintf("the secret changed after you read version %d. Your staged changes are kept: "+
+				"copy what you need, then press esc to discard and reload.", version)
+		case bao.Denied:
+			return "permission denied: this token cannot write here"
+		}
+	}
+	return "cannot save: " + kindText(err)
+}

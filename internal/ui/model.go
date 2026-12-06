@@ -45,11 +45,13 @@ func tickIn(d time.Duration) tea.Cmd {
 }
 
 // lookupMsg is the result of LookupSelf. recheck is true for the check when the time of the token
-// is up.
+// is up, and for the check after a Denied save. save is true for the check after a Denied save:
+// the tick runs already, so its result starts no new tick.
 type lookupMsg struct {
 	info    bao.TokenInfo
 	err     error
 	recheck bool
+	save    bool
 }
 
 type model struct {
@@ -138,6 +140,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil && msg.recheck && (!errors.As(msg.err, &be) || be.Kind != bao.Denied) {
 			// During the check at expiry, only Denied means that the token is dead. After another
 			// error (a network or server failure), try again later.
+			if msg.save {
+				return m, nil
+			}
 			return m, tickIn(tickEvery)
 		}
 		if msg.err != nil {
@@ -158,6 +163,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, load
 		}
 		m.expiresAt = expiresAt(time.Now(), msg.info.TTL)
+		if msg.save {
+			return m, load
+		}
 		return m, tea.Batch(load, tick(m.expiresAt))
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -176,6 +184,23 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case quitMsg:
 		m.cancel()
 		return m, tea.Quit
+	case writeMsg:
+		// The result of a save goes to browse in every state, also on the login screen: it is
+		// keyed by its save number, not by the login.
+		var cmd tea.Cmd
+		m.browse, cmd = m.browse.update(msg)
+		return m.resize(), cmd
+	case recheckMsg:
+		// A Denied save: check the token. A dead token goes to the login screen.
+		if m.state != ready {
+			return m, nil
+		}
+		check := m.lookup()
+		return m, func() tea.Msg {
+			msg, _ := check().(lookupMsg)
+			msg.save = true
+			return msg
+		}
 	case tea.KeyPressMsg:
 		// With changes in the secret view, q and ctrl+c go to browse: they ask the quit question.
 		asks := m.state == ready && m.browse.asksQuit()
@@ -270,6 +295,9 @@ func (m model) bindings() []key.Binding {
 		return noKeysShortHelp
 	case m.browse.focus == keysFocus && m.browse.sec.ask != askNone:
 		return askHelp
+	case m.browse.focus == keysFocus && m.browse.sec.saving:
+		// While a save runs, only ctrl+c does something.
+		return connectingHelp
 	case m.browse.focus == keysFocus && m.browse.sec.editorOpen() && m.browse.sec.ed.multi:
 		return areaEditorHelp
 	case m.browse.focus == keysFocus && m.browse.sec.editorOpen():
