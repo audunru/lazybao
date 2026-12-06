@@ -4,6 +4,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -83,6 +84,8 @@ type Options struct {
 	Mounts []string
 	// HideAfter is the idle time after which the shown values are hidden. 0 or less means 30 s.
 	HideAfter time.Duration
+	// ReadOnly blocks all writes: e does not start edit mode.
+	ReadOnly bool
 }
 
 // New returns the root model. It starts with the login screen when c has no token.
@@ -260,10 +263,14 @@ func (m model) bindings() []key.Binding {
 		return noKeysFullHelp
 	case m.browse.focus == keysFocus && !m.browse.sec.hasKeys():
 		return noKeysShortHelp
+	case m.browse.focus == keysFocus && m.browse.sec.editing && all:
+		return editFullHelp
+	case m.browse.focus == keysFocus && m.browse.sec.editing:
+		return editShortHelp
 	case m.browse.focus == keysFocus && all:
-		return secretFullHelp
+		return m.withoutEdit(secretFullHelp)
 	case m.browse.focus == keysFocus:
-		return secretShortHelp
+		return m.withoutEdit(secretShortHelp)
 	case m.browse.going:
 		return goToHelp
 	case m.browse.filtering:
@@ -272,6 +279,21 @@ func (m model) bindings() []key.Binding {
 		return treeFullHelp
 	}
 	return treeShortHelp
+}
+
+// withoutEdit gives bs with e disabled when lazybao runs with --read-only, so that the help does
+// not show it.
+func (m model) withoutEdit(bs []key.Binding) []key.Binding {
+	if !m.opts.ReadOnly {
+		return bs
+	}
+	bs = slices.Clone(bs)
+	for i := range bs {
+		if slices.Equal(bs[i].Keys(), keyEdit.Keys()) {
+			bs[i].SetEnabled(false)
+		}
+	}
+	return bs
 }
 
 // helpText is the key help in at most maxLines lines of the window width. The note of a copy shows

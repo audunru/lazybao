@@ -49,6 +49,10 @@ type secretView struct {
 	idleAt  time.Time
 	waiting bool
 	note    string // the help line after y, until the next key
+	// editing is true in edit mode. staged is the data that a save writes. readOnly blocks e.
+	editing  bool
+	staged   map[string]any
+	readOnly bool
 }
 
 // newSecretView is the view of mount/path while it loads.
@@ -76,6 +80,14 @@ func (v secretView) loaded(s bao.Secret, err error) secretView {
 // key handles a key in key focus. Back and quit are handled by browse and the model.
 func (v secretView) key(msg tea.KeyPressMsg) (secretView, tea.Cmd) {
 	v.note = ""
+	if v.editing {
+		var done bool
+		if v, done = v.editKey(msg); done {
+			return v, nil
+		}
+	} else if key.Matches(msg, keyEdit) {
+		return v.edit(), nil
+	}
 	if len(v.keys) == 0 || v.s.Deleted || v.s.Destroyed {
 		return v, nil
 	}
@@ -97,7 +109,7 @@ func (v secretView) key(msg tea.KeyPressMsg) (secretView, tea.Cmd) {
 	case key.Matches(msg, keyCopy):
 		// Copy works on a hidden value and does not show it. The text is raw: OSC 52 is base64.
 		k := cutMiddle(clean(v.keys[v.cursor]), keyMax)
-		text, err := valueText(v.s.Data[v.keys[v.cursor]])
+		text, err := valueText(v.data()[v.keys[v.cursor]])
 		if err != nil {
 			v.note = "cannot copy " + k
 			return v, nil
@@ -164,6 +176,9 @@ func (v secretView) lines(width int) (head, body []string, first, last int) {
 	case v.s.Deleted:
 		return append(head, wrap(version+" is deleted", width)...), nil, 0, 0
 	}
+	if v.editing {
+		version += " · edit · " + strconv.Itoa(len(v.stagedKeys())) + " staged"
+	}
 	head = append(head, wrap(version, width)...)
 	head = append(head, "")
 	if len(v.keys) == 0 {
@@ -182,6 +197,9 @@ func (v secretView) lines(width int) (head, body []string, first, last int) {
 		cur := "  "
 		if i == v.cursor {
 			cur = "> "
+		}
+		if v.editing {
+			cur += v.marker(i)
 		}
 		line := cur + name
 		val, below := v.value(i)
@@ -213,7 +231,7 @@ func (v secretView) value(i int) (text string, below bool) {
 	if !v.shown[i] {
 		return mask, false
 	}
-	raw, err := valueText(v.s.Data[v.keys[i]])
+	raw, err := valueText(v.data()[v.keys[i]])
 	if err != nil {
 		return "cannot show this value", false
 	}

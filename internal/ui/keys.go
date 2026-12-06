@@ -17,6 +17,9 @@ var (
 	keyShow     = key.NewBinding(key.WithKeys("enter"))
 	keyShowAll  = key.NewBinding(key.WithKeys("a"))
 	keyCopy     = key.NewBinding(key.WithKeys("y"))
+	keyEdit     = key.NewBinding(key.WithKeys("e"))
+	keySave     = key.NewBinding(key.WithKeys("s"))
+	keyDiscard  = key.NewBinding(key.WithKeys("esc"))
 	keyHelp     = key.NewBinding(key.WithKeys("?"))
 	keyQuit     = key.NewBinding(key.WithKeys("q", "ctrl+c"))
 	keyCtrlC    = key.NewBinding(key.WithKeys("ctrl+c"))
@@ -55,12 +58,24 @@ var (
 	}
 	secretShortHelp = []key.Binding{
 		withHelp(keyShow, "enter", "show"), withHelp(keyShowAll, "a", "show all"), withHelp(keyCopy, "y", "copy"),
-		withHelp(keyBack, "h", "back"), withHelp(keyHelp, "?", "more"), withHelp(keyQuit, "q", "quit"),
+		withHelp(keyEdit, "e", "edit"), withHelp(keyBack, "h", "back"), withHelp(keyHelp, "?", "more"),
+		withHelp(keyQuit, "q", "quit"),
 	}
 	secretFullHelp = []key.Binding{
 		withHelp(keyDown, "j/k", "move"), withHelp(keyShow, "enter", "show"),
-		withHelp(keyShowAll, "a", "show all"), withHelp(keyCopy, "y", "copy"),
+		withHelp(keyShowAll, "a", "show all"), withHelp(keyCopy, "y", "copy"), withHelp(keyEdit, "e", "edit"),
 		withHelp(keyBack, "h/←/esc", "back"), withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
+	}
+	// Edit mode. enter opens the editor of the value at the cursor.
+	editShortHelp = []key.Binding{
+		withHelp(keyEnter, "enter", "edit"), withHelp(keySave, "s", "save"), withHelp(keyDiscard, "esc", "discard"),
+		withHelp(keyHelp, "?", "more"), withHelp(keyQuit, "q", "quit"),
+	}
+	editFullHelp = []key.Binding{
+		withHelp(keyDown, "j/k", "move"), withHelp(keyEnter, "enter", "edit"),
+		withHelp(keyShowAll, "a", "show all"), withHelp(keyCopy, "y", "copy"), withHelp(keySave, "s", "save"),
+		withHelp(keyDiscard, "esc", "discard"), withHelp(keyClose, "h/←", "back"),
+		withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
 	}
 	// The secret without keys: loading, failed, deleted, destroyed or empty.
 	noKeysShortHelp = []key.Binding{withHelp(keyBack, "h", "back"), withHelp(keyQuit, "q", "quit")}

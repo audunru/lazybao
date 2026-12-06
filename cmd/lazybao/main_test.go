@@ -290,3 +290,17 @@ func TestHelpListsHideAfter(t *testing.T) {
 		}
 	}
 }
+
+func TestReadOnlyFlag(t *testing.T) {
+	// The program may start the client from the environment: send nothing to a real server.
+	t.Setenv("BAO_ADDR", "http://127.0.0.1:1")
+	for _, name := range []string{"BAO_TOKEN", "VAULT_ADDR", "VAULT_TOKEN"} {
+		t.Setenv(name, "")
+	}
+	in, out := openDevNull(t), openDevNull(t)
+	fakeTerminals(t, out)
+	var errOut bytes.Buffer
+	if code := run([]string{"--read-only"}, in, out, &errOut); code == 2 {
+		t.Fatalf("exit code = %d, want not 2", code)
+	}
+}

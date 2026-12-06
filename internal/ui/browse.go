@@ -58,6 +58,7 @@ type browse struct {
 	// clock and hideAfter are for the idle hide of the shown values.
 	clock     clock
 	hideAfter time.Duration
+	readOnly  bool // --read-only: the secret view does not start edit mode
 }
 
 // newBrowse makes the browse screen for login gen. With opts.Mounts it makes no request; else the
@@ -75,7 +76,7 @@ func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int, clk clo
 	g.SetStyles(st)
 	b := browse{
 		client: c, ctx: ctx, gen: gen, tree: newTree(opts.Mounts), visible: 1, filter: in, goTo: g,
-		clock: clk, hideAfter: opts.HideAfter,
+		clock: clk, hideAfter: opts.HideAfter, readOnly: opts.ReadOnly,
 	}
 	if len(opts.Mounts) > 0 {
 		return b, nil
@@ -297,6 +298,7 @@ func (b browse) key(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 func (b browse) open(n *node) (browse, tea.Cmd) {
 	b.seq++
 	b.focus, b.sec = keysFocus, newSecretView(n.mount, n.path)
+	b.sec.readOnly = b.readOnly
 	c, ctx, gen, seq, mount, path := b.client, b.ctx, b.gen, b.seq, n.mount, n.path
 	return b, func() tea.Msg {
 		s, err := c.Read(ctx, mount, path)
@@ -309,7 +311,8 @@ func (b browse) open(n *node) (browse, tea.Cmd) {
 // the idle time. One timer waits at a time, so that keys do not start a timer each.
 func (b browse) secretKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	switch {
-	case key.Matches(msg, keyBack):
+	// In edit mode, esc is discard, not back.
+	case key.Matches(msg, keyBack) && (!b.sec.editing || !key.Matches(msg, keyDiscard)):
 		b.focus, b.sec = treeFocus, secretView{}
 		return b, nil
 	}
