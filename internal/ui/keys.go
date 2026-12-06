@@ -5,22 +5,31 @@ import "charm.land/bubbles/v2/key"
 // The keys. The Update code matches them with key.Matches, and the help lists below show them, so
 // a key and its help come from the same place.
 var (
-	keyDown     = key.NewBinding(key.WithKeys("j", "down"))
-	keyUp       = key.NewBinding(key.WithKeys("k", "up"))
-	keyEnter    = key.NewBinding(key.WithKeys("enter"))
-	keyOpen     = key.NewBinding(key.WithKeys("enter", "l", "right"))
-	keyClose    = key.NewBinding(key.WithKeys("h", "left"))
-	keyBack     = key.NewBinding(key.WithKeys("h", "left", "esc"))
-	keyEsc      = key.NewBinding(key.WithKeys("esc"))
-	keyFilter   = key.NewBinding(key.WithKeys("/"))
-	keyGoTo     = key.NewBinding(key.WithKeys("g"))
-	keyShow     = key.NewBinding(key.WithKeys("enter"))
-	keyShowAll  = key.NewBinding(key.WithKeys("a"))
-	keyCopy     = key.NewBinding(key.WithKeys("y"))
-	keyHelp     = key.NewBinding(key.WithKeys("?"))
-	keyQuit     = key.NewBinding(key.WithKeys("q", "ctrl+c"))
-	keyCtrlC    = key.NewBinding(key.WithKeys("ctrl+c"))
-	keyEraseAll = key.NewBinding(key.WithKeys("ctrl+u")) // textinput deletes the text before the cursor
+	keyDown      = key.NewBinding(key.WithKeys("j", "down"))
+	keyUp        = key.NewBinding(key.WithKeys("k", "up"))
+	keyEnter     = key.NewBinding(key.WithKeys("enter"))
+	keyOpen      = key.NewBinding(key.WithKeys("enter", "l", "right"))
+	keyClose     = key.NewBinding(key.WithKeys("h", "left"))
+	keyBack      = key.NewBinding(key.WithKeys("h", "left", "esc"))
+	keyEsc       = key.NewBinding(key.WithKeys("esc"))
+	keyFilter    = key.NewBinding(key.WithKeys("/"))
+	keyGoTo      = key.NewBinding(key.WithKeys("g"))
+	keyShow      = key.NewBinding(key.WithKeys("enter"))
+	keyShowAll   = key.NewBinding(key.WithKeys("a"))
+	keyCopy      = key.NewBinding(key.WithKeys("y"))
+	keyEdit      = key.NewBinding(key.WithKeys("e"))
+	keySave      = key.NewBinding(key.WithKeys("s"))
+	keyDiscard   = key.NewBinding(key.WithKeys("esc"))
+	keyHelp      = key.NewBinding(key.WithKeys("?"))
+	keyQuit      = key.NewBinding(key.WithKeys("q", "ctrl+c"))
+	keyCtrlC     = key.NewBinding(key.WithKeys("ctrl+c"))
+	keyEraseAll  = key.NewBinding(key.WithKeys("ctrl+u")) // textinput deletes the text before the cursor
+	keyStageArea = key.NewBinding(key.WithKeys("ctrl+d")) // enter adds a line in the text area
+	keyToArea    = key.NewBinding(key.WithKeys("ctrl+e"))
+	keyCancel    = key.NewBinding(key.WithKeys("esc"))
+	keyYes       = key.NewBinding(key.WithKeys("y"))
+	// keyAny is only for the help of a question: every key that is not y is no.
+	keyAny = key.NewBinding(key.WithKeys("any"))
 )
 
 // withHelp is b with the help text k and desc.
@@ -55,13 +64,35 @@ var (
 	}
 	secretShortHelp = []key.Binding{
 		withHelp(keyShow, "enter", "show"), withHelp(keyShowAll, "a", "show all"), withHelp(keyCopy, "y", "copy"),
-		withHelp(keyBack, "h", "back"), withHelp(keyHelp, "?", "more"), withHelp(keyQuit, "q", "quit"),
+		withHelp(keyEdit, "e", "edit"), withHelp(keyBack, "h", "back"), withHelp(keyHelp, "?", "more"),
+		withHelp(keyQuit, "q", "quit"),
 	}
 	secretFullHelp = []key.Binding{
 		withHelp(keyDown, "j/k", "move"), withHelp(keyShow, "enter", "show"),
-		withHelp(keyShowAll, "a", "show all"), withHelp(keyCopy, "y", "copy"),
+		withHelp(keyShowAll, "a", "show all"), withHelp(keyCopy, "y", "copy"), withHelp(keyEdit, "e", "edit"),
 		withHelp(keyBack, "h/←/esc", "back"), withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
 	}
+	// Edit mode. enter opens the editor of the value at the cursor.
+	editShortHelp = []key.Binding{
+		withHelp(keyEnter, "enter", "edit"), withHelp(keySave, "s", "save"), withHelp(keyDiscard, "esc", "discard"),
+		withHelp(keyHelp, "?", "more"), withHelp(keyQuit, "q", "quit"),
+	}
+	editFullHelp = []key.Binding{
+		withHelp(keyDown, "j/k", "move"), withHelp(keyEnter, "enter", "edit"),
+		withHelp(keyShowAll, "a", "show all"), withHelp(keyCopy, "y", "copy"), withHelp(keySave, "s", "save"),
+		withHelp(keyDiscard, "esc", "discard"), withHelp(keyClose, "h/←", "back"),
+		withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
+	}
+	// The editors of a value. The keys are typed, so each has one list.
+	lineEditorHelp = []key.Binding{
+		withHelp(keyEnter, "enter", "stage"), withHelp(keyToArea, "ctrl+e", "text area"),
+		withHelp(keyEraseAll, "ctrl+u", "erase"), withHelp(keyCancel, "esc", "cancel"), withHelp(keyCtrlC, "ctrl+c", "quit"),
+	}
+	areaEditorHelp = []key.Binding{
+		withHelp(keyStageArea, "ctrl+d", "stage"), withHelp(keyCancel, "esc", "cancel"), withHelp(keyCtrlC, "ctrl+c", "quit"),
+	}
+	// A question. Every key is an answer, so it has one list.
+	askHelp = []key.Binding{withHelp(keyYes, "y", "yes"), withHelp(keyAny, "any other key:", "no")}
 	// The secret without keys: loading, failed, deleted, destroyed or empty.
 	noKeysShortHelp = []key.Binding{withHelp(keyBack, "h", "back"), withHelp(keyQuit, "q", "quit")}
 	noKeysFullHelp  = []key.Binding{

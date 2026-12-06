@@ -5,6 +5,8 @@ package bao
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -31,6 +33,10 @@ type Client interface {
 	// Read returns the current version of the secret at <mount>/data/<path>. A deleted or
 	// destroyed version is not an error: Secret says which it is.
 	Read(ctx context.Context, mount, path string) (Secret, error)
+	// Write writes data as the new version of the secret at <mount>/data/<path>. It is a full
+	// write: data replaces all keys. cas is the version that the caller read (0 for a new path).
+	// A cas that is not the current version gives Kind Conflict. It returns the new version.
+	Write(ctx context.Context, mount, path string, data map[string]any, cas int) (int, error)
 }
 
 // Secret is a version of a KV v2 secret.
@@ -213,4 +219,34 @@ func (c *client) Read(ctx context.Context, mount, path string) (Secret, error) {
 		return Secret{}, &Error{Kind: Other, Op: op}
 	}
 	return out, nil
+}
+
+func (c *client) Write(ctx context.Context, mount, path string, data map[string]any, cas int) (int, error) {
+	const op = "save the secret"
+	s, err := c.api.Logical().WriteWithContext(ctx, mount+"/data/"+path,
+		map[string]any{"data": data, "options": map[string]any{"cas": cas}})
+	if err != nil {
+		var be *Error
+		if !errors.As(classify(ctx, c.api, op, err), &be) {
+			be = &Error{Kind: Other, Op: op}
+		}
+		// The body is never read. A full write of a map with a cas option gets a 400 only for
+		// the refused cas (checked on OpenBao 2.7.3), so a 400 is a conflict.
+		if be.Status == http.StatusBadRequest {
+			be.Kind = Conflict
+		}
+		return 0, be
+	}
+	if s == nil || s.Data == nil {
+		return 0, &Error{Kind: Other, Op: op}
+	}
+	version, ok := s.Data["version"].(json.Number)
+	if !ok {
+		return 0, &Error{Kind: Other, Op: op}
+	}
+	n, err := version.Int64()
+	if err != nil {
+		return 0, &Error{Kind: Other, Op: op}
+	}
+	return int(n), nil
 }

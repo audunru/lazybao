@@ -26,6 +26,7 @@ const (
 	Sealed                  // OpenBao is sealed
 	Denied                  // 401 or 403: the token is not valid, has expired or has no permission
 	Untrusted               // the TLS certificate of the server is not trusted
+	Conflict                // a write with a cas that is not the current version
 )
 
 func (k Kind) String() string {
@@ -38,6 +39,8 @@ func (k Kind) String() string {
 		return "permission denied"
 	case Untrusted:
 		return "the TLS certificate of OpenBao is not trusted"
+	case Conflict:
+		return "the secret changed after it was read"
 	default:
 		return "the request failed"
 	}

@@ -232,6 +232,22 @@ func (t *tree) matchMount(full string) (mount string) {
 	return mount
 }
 
+// unload sets each node whose LIST runs to not loaded.
+func (t *tree) unload() {
+	var walk func(n *node)
+	walk = func(n *node) {
+		if n.state == loading {
+			n.state = notLoaded
+		}
+		for _, c := range n.children {
+			walk(c)
+		}
+	}
+	for _, m := range t.mounts {
+		walk(m)
+	}
+}
+
 func (t *tree) mount(name string) *node {
 	for _, m := range t.mounts {
 		if m.name == name {

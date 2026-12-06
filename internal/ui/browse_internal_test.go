@@ -17,3 +17,18 @@ func TestPositionCountsNodes(t *testing.T) {
 		t.Errorf("no rows: n = %d; want 0", n)
 	}
 }
+
+func TestReloginUnloadsLoading(t *testing.T) {
+	tr := newTree([]string{"secret"})
+	m := tr.mounts[0]
+	m.state = loaded
+	app := m.add("app/", true)
+	app.state = loading
+	b, _ := browse{tree: tr, focus: keysFocus}.relogin(2)
+	if app.state != notLoaded || m.state != loaded {
+		t.Error("relogin did not set the loading folder to not loaded, or changed a loaded mount")
+	}
+	if b.gen != 2 {
+		t.Errorf("gen %d; want 2", b.gen)
+	}
+}

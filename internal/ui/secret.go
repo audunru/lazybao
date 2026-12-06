@@ -21,11 +21,13 @@ const (
 	keysFocus              // the keys of the secret on the right
 )
 
-// readMsg is the result of Read. gen is the login, seq the read number of browse.
+// readMsg is the result of Read. gen is the login, seq the read number of browse. check is true
+// for the check read after a new login with staged changes.
 type readMsg struct {
 	gen, seq int
 	s        bao.Secret
 	err      error
+	check    bool
 }
 
 // keyMax is the most cells that the key column takes. A longer key name is cut in the middle.
@@ -49,6 +51,16 @@ type secretView struct {
 	idleAt  time.Time
 	waiting bool
 	note    string // the help line after y, until the next key
+	// editing is true in edit mode. staged is the data that a save writes. readOnly blocks e.
+	editing  bool
+	staged   map[string]any
+	readOnly bool
+	ed       *editor // the open editor of a value; nil when it is closed
+	ask      askKind // the open question; askNone when no question shows
+	// saving is true while the write of the staged data runs. saveErr is the text of a failed
+	// save.
+	saving  bool
+	saveErr string
 }
 
 // newSecretView is the view of mount/path while it loads.
@@ -76,6 +88,17 @@ func (v secretView) loaded(s bao.Secret, err error) secretView {
 // key handles a key in key focus. Back and quit are handled by browse and the model.
 func (v secretView) key(msg tea.KeyPressMsg) (secretView, tea.Cmd) {
 	v.note = ""
+	if v.ed != nil {
+		return v.editorKey(msg)
+	}
+	if v.editing {
+		var done bool
+		if v, done = v.editKey(msg); done {
+			return v, nil
+		}
+	} else if key.Matches(msg, keyEdit) {
+		return v.edit(), nil
+	}
 	if len(v.keys) == 0 || v.s.Deleted || v.s.Destroyed {
 		return v, nil
 	}
@@ -97,7 +120,7 @@ func (v secretView) key(msg tea.KeyPressMsg) (secretView, tea.Cmd) {
 	case key.Matches(msg, keyCopy):
 		// Copy works on a hidden value and does not show it. The text is raw: OSC 52 is base64.
 		k := cutMiddle(clean(v.keys[v.cursor]), keyMax)
-		text, err := valueText(v.s.Data[v.keys[v.cursor]])
+		text, err := valueText(v.data()[v.keys[v.cursor]])
 		if err != nil {
 			v.note = "cannot copy " + k
 			return v, nil
@@ -134,6 +157,14 @@ func (v secretView) scroll(width, height int) secretView {
 // view renders the inside of the right panel in width × height.
 func (v secretView) view(width, height int) string {
 	head, body, first, last := v.lines(width)
+	switch {
+	case v.ask != askNone:
+		// The question takes the place of the key list, also of an open editor.
+		body, first, last = v.askLines(width), 0, 0
+	case v.ed != nil:
+		// The editor takes the place of the key list.
+		body, first, last = v.editorLines(width), 0, 0
+	}
 	h := max(height-len(head), 1)
 	top := fit(v.top, first, last, h, len(body))
 	body = body[min(top, len(body)):]
@@ -164,7 +195,16 @@ func (v secretView) lines(width int) (head, body []string, first, last int) {
 	case v.s.Deleted:
 		return append(head, wrap(version+" is deleted", width)...), nil, 0, 0
 	}
+	if v.editing {
+		version += " · edit · " + strconv.Itoa(len(v.stagedKeys())) + " staged"
+	}
 	head = append(head, wrap(version, width)...)
+	if v.saving {
+		head = append(head, "saving…")
+	}
+	if v.saveErr != "" {
+		head = append(head, wrap(v.saveErr, width)...)
+	}
 	head = append(head, "")
 	if len(v.keys) == 0 {
 		return append(head, "no keys"), nil, 0, 0
@@ -182,6 +222,9 @@ func (v secretView) lines(width int) (head, body []string, first, last int) {
 		cur := "  "
 		if i == v.cursor {
 			cur = "> "
+		}
+		if v.editing {
+			cur += v.marker(i)
 		}
 		line := cur + name
 		val, below := v.value(i)
@@ -213,7 +256,7 @@ func (v secretView) value(i int) (text string, below bool) {
 	if !v.shown[i] {
 		return mask, false
 	}
-	raw, err := valueText(v.s.Data[v.keys[i]])
+	raw, err := valueText(v.data()[v.keys[i]])
 	if err != nil {
 		return "cannot show this value", false
 	}

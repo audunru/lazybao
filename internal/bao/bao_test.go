@@ -2,8 +2,10 @@ package bao
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -415,5 +417,68 @@ func TestReadBadShape(t *testing.T) {
 			_, err := c.Read(context.Background(), "secret", "a")
 			wantKind(t, err, Other, 0)
 		})
+	}
+}
+
+func TestWriteSendsFullBodyWithCAS(t *testing.T) {
+	var raw []byte
+	var method string
+	c, paths := listClient(t, func(w http.ResponseWriter, r *http.Request) {
+		method = r.Method
+		raw, _ = io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"version":4}}`))
+	})
+	data := map[string]any{"user": "u", "price": json.Number("1.50")}
+	v, err := c.Write(context.Background(), "secret", "app/db", data, 3)
+	if err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	if v != 4 {
+		t.Errorf("version = %d; want 4", v)
+	}
+	if p := *paths; len(p) != 1 || p[0] != "/v1/secret/data/app/db" {
+		t.Errorf("paths = %v", p)
+	}
+	if method != http.MethodPut && method != http.MethodPost {
+		t.Errorf("method = %s; want PUT or POST", method)
+	}
+	var body struct {
+		Data    map[string]json.RawMessage `json:"data"`
+		Options map[string]json.RawMessage `json:"options"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatalf("body is not JSON: %v", err)
+	}
+	if string(body.Options["cas"]) != "3" {
+		t.Errorf("options.cas = %s; want 3", body.Options["cas"])
+	}
+	if len(body.Data) != 2 || string(body.Data["price"]) != "1.50" || string(body.Data["user"]) != `"u"` {
+		t.Errorf("data has %d keys; a value is not as sent", len(body.Data))
+	}
+}
+
+func TestWriteConflict(t *testing.T) {
+	c, _ := listClient(t, reply(400, "application/json", `{"errors":["`+marker+`"]}`))
+	_, err := c.Write(context.Background(), "secret", "a", map[string]any{"k": "v"}, 1)
+	wantKind(t, err, Conflict, 400)
+	if strings.Contains(err.Error(), marker) {
+		t.Errorf("error text holds the body: %v", err)
+	}
+}
+
+func TestWriteDenied(t *testing.T) {
+	c, _ := listClient(t, reply(403, "application/json", `{"errors":["permission denied"]}`))
+	_, err := c.Write(context.Background(), "secret", "a", map[string]any{"k": "v"}, 1)
+	wantKind(t, err, Denied, 403)
+}
+
+func TestWriteBadResponse(t *testing.T) {
+	c, _ := listClient(t, reply(200, "application/json", `{"data":{}}`))
+	_, err := c.Write(context.Background(), "secret", "a", map[string]any{"k": "v"}, 1)
+	wantKind(t, err, Other, 0)
+	var be *Error
+	if errors.As(err, &be) && be.Op != "save the secret" {
+		t.Errorf("Op = %q", be.Op)
 	}
 }

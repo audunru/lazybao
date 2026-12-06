@@ -1,0 +1,442 @@
+package ui
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"maps"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/textarea"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"github.com/audunru/lazybao/internal/bao"
+)
+
+// readOnlyNote is the note of e when lazybao runs with --read-only.
+const readOnlyNote = "read-only: lazybao was started with --read-only"
+
+// edit handles e in view mode: it starts edit mode, or gives a note that says why it cannot.
+func (v secretView) edit() secretView {
+	version := "version " + strconv.Itoa(v.s.Version)
+	switch {
+	case v.readOnly:
+		v.note = readOnlyNote
+	case v.loading || v.errText != "":
+	case v.s.Destroyed:
+		v.note = version + " is destroyed"
+	case v.s.Deleted:
+		v.note = version + " is deleted"
+	case len(v.keys) == 0:
+		v.note = "no keys to edit"
+	default:
+		return v.startEdit()
+	}
+	return v
+}
+
+// startEdit gives the view in edit mode. staged starts as a shallow copy of s.Data: an edit
+// replaces a value in staged and never changes a value in place. All values hide.
+func (v secretView) startEdit() secretView {
+	v.editing = true
+	v.staged = maps.Clone(v.s.Data)
+	return v.hideAll()
+}
+
+// stopEdit gives the view in view mode without the staged data.
+func (v secretView) stopEdit() secretView {
+	v.editing, v.staged = false, nil
+	return v
+}
+
+// stagedKeys gives the sorted keys whose staged value is not the value that was read.
+func (v secretView) stagedKeys() []string {
+	var out []string
+	for k := range v.staged {
+		if v.changed(k) {
+			out = append(out, k)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// changed reports whether the staged value of k is not the value that was read. An edit back to
+// the old value is not a change.
+func (v secretView) changed(k string) bool {
+	old, ok := v.s.Data[k]
+	return !ok || !reflect.DeepEqual(old, v.staged[k])
+}
+
+// marker gives the edit mode marker of keys[i]: "~ " for a staged key, else 2 spaces.
+func (v secretView) marker(i int) string {
+	if v.changed(v.keys[i]) {
+		return "~ "
+	}
+	return "  "
+}
+
+// hasChanges reports whether edit mode has changes that leave or quit would lose: staged values,
+// or a changed text in the open editor.
+func (v secretView) hasChanges() bool {
+	return len(v.stagedKeys()) > 0 || v.ed != nil && v.ed.text() != v.ed.start
+}
+
+// data gives the values that the key list shows and copies: the staged values in edit mode.
+func (v secretView) data() map[string]any {
+	if v.editing {
+		return v.staged
+	}
+	return v.s.Data
+}
+
+// editKey handles a key in edit mode that view mode does not share. It reports whether it
+// handled the key.
+//
+// Deviation from the web UI: the web UI has an eye per field in edit mode. Here enter opens the
+// editor, and the editor shows the value, so there is no per-key show.
+func (v secretView) editKey(msg tea.KeyPressMsg) (secretView, bool) {
+	switch {
+	case key.Matches(msg, keyEnter):
+		return v.openEditor(), true
+	case key.Matches(msg, keySave):
+		if len(v.stagedKeys()) == 0 {
+			v.note = "nothing to save"
+		} else {
+			v.ask = askSave
+		}
+		return v, true
+	case key.Matches(msg, keyDiscard):
+		if v.hasChanges() {
+			v.ask = askDiscard
+		} else {
+			v = v.stopEdit()
+		}
+		return v, true
+	}
+	return v, false
+}
+
+// notValidJSON is the message under the text area when its text does not parse.
+const notValidJSON = "not valid JSON"
+
+// editor is the open editor of one value. It shows the value in clear text: to open the editor is
+// the explicit request for the value. The bubbles models remove the control characters from all
+// text that goes in (SetValue, keys and paste), so no control sequence reaches the terminal.
+type editor struct {
+	key  string
+	line textinput.Model // the editor of a string with no "\n"
+	area textarea.Model  // the editor of every other value, when multi is true
+	// json is true for a value that is not a string: its text must parse as JSON.
+	multi, json bool
+	start       string // the text that the editor opened with
+	errText     string // the message under the editor
+}
+
+// text gives the text in the editor.
+func (e editor) text() string {
+	if e.multi {
+		return e.area.Value()
+	}
+	return e.line.Value()
+}
+
+// toArea moves text into a new text area, which gets the keys from now on.
+func (e *editor) toArea(text string) {
+	a := textarea.New()
+	// The default limit of 99 lines blocks enter in a longer value. 0 is no limit.
+	a.MaxHeight = 0
+	// As in the token field: no ctrl+v, which reads the clipboard with an external program.
+	a.KeyMap.Paste.SetEnabled(false)
+	a.SetValue(text)
+	a.Focus()
+	e.area, e.multi = a, true
+}
+
+// editorOpen reports whether the editor of a value is open.
+func (v secretView) editorOpen() bool { return v.ed != nil }
+
+// openEditor opens the editor of the staged value at the cursor. A string with no "\n" opens a
+// text input; a string with "\n" and every other value open a text area. A value that is not a
+// string shows as the indented JSON of valueText.
+//
+// Deviation from the web UI: a value whose text has a control character other than "\n", or
+// U+FFFD, opens no editor. The JSON text of a value that is not a string escapes control
+// characters, but keeps U+FFFD. The bubbles editors change a tab to spaces and "\r" to "\n", and drop U+FFFD,
+// so a save would write a changed value that the save question cannot show.
+func (v secretView) openEditor() secretView {
+	k := v.keys[v.cursor]
+	text, err := valueText(v.staged[k])
+	if err != nil {
+		v.note = "cannot edit " + cutMiddle(clean(k), keyMax)
+		return v
+	}
+	_, isString := v.staged[k].(string)
+	if strings.ContainsFunc(text, editorChanges) {
+		v.note = "cannot edit " + cutMiddle(clean(k), keyMax) + ": the editor would change characters in it"
+		return v
+	}
+	e := &editor{key: k, json: !isString}
+	if isString && !strings.Contains(text, "\n") {
+		e.line = textinput.New()
+		e.line.Prompt = "┃ "
+		e.line.KeyMap.Paste.SetEnabled(false)
+		e.line.SetValue(text)
+		e.line.Focus()
+	} else {
+		e.toArea(text)
+	}
+	e.start = e.text()
+	v.ed = e
+	return v
+}
+
+// editorChanges reports whether the bubbles editors change r: they keep "\n", change "\r" and a
+// tab, and drop the other control characters and U+FFFD (internal/runeutil of bubbles).
+func editorChanges(r rune) bool {
+	return r == utf8.RuneError || r != '\n' && unicode.IsControl(r)
+}
+
+// editorKey handles a key while the editor is open. Each change makes a new editor, so that a
+// copy of the view keeps its own.
+func (v secretView) editorKey(msg tea.KeyPressMsg) (secretView, tea.Cmd) {
+	switch {
+	case key.Matches(msg, keyCancel):
+		v.ed = nil
+		return v, nil
+	case !v.ed.multi && key.Matches(msg, keyEnter), v.ed.multi && key.Matches(msg, keyStageArea):
+		return v.stage(), nil
+	case !v.ed.multi && key.Matches(msg, keyToArea):
+		e := *v.ed
+		e.toArea(e.line.Value())
+		v.ed = &e
+		return v, nil
+	}
+	return v.editorInput(msg)
+}
+
+// editorInput gives msg (a key or a paste) to the open editor.
+func (v secretView) editorInput(msg tea.Msg) (secretView, tea.Cmd) {
+	e := *v.ed
+	var cmd tea.Cmd
+	if e.multi {
+		e.area, cmd = e.area.Update(msg)
+	} else {
+		e.line, cmd = e.line.Update(msg)
+	}
+	e.errText = ""
+	v.ed = &e
+	return v, cmd
+}
+
+// stage closes the editor and puts its text in staged: a string as it is, else the parsed JSON.
+// Text that does not parse keeps the editor open with a message. Text that did not change keeps
+// the value as it is: only a change by the user may change the value (the JSON text of a value
+// that is not a string can differ from the value, for example in the order of its keys).
+func (v secretView) stage() secretView {
+	e := *v.ed
+	text := e.text()
+	if text == e.start {
+		v.ed = nil
+		return v
+	}
+	var val any = text
+	if e.json {
+		var err error
+		if val, err = parseJSONValue(text); err != nil {
+			e.errText = notValidJSON
+			v.ed = &e
+			return v
+		}
+	}
+	// A copy of the view can hold the old map, so the stage makes a new one.
+	v.staged = maps.Clone(v.staged)
+	v.staged[e.key] = val
+	v.ed = nil
+	return v
+}
+
+// parseJSONValue parses s as one JSON value. Numbers stay json.Number, so that their text stays
+// exact. Anything but white space after the value is an error.
+func parseJSONValue(s string) (any, error) {
+	dec := json.NewDecoder(strings.NewReader(s))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("text after the value")
+	}
+	return v, nil
+}
+
+// sized gives the view with the editor fitted to a panel of width × height. The text area takes
+// the lines under the head, the line "edit <key>" and the message line.
+func (v secretView) sized(width, height int) secretView {
+	if v.ed == nil {
+		return v
+	}
+	head, _, _, _ := v.lines(width)
+	e := *v.ed
+	if e.multi {
+		e.area.SetWidth(width)
+		e.area.SetHeight(max(height-len(head)-2, 1))
+	} else {
+		// The cursor at the end of the text takes 1 cell.
+		e.line.SetWidth(max(width-lipgloss.Width(e.line.Prompt)-1, 1))
+	}
+	v.ed = &e
+	return v
+}
+
+// editorLines gives the lines of the open editor in width: the line "edit <key>", the editor and
+// its message.
+func (v secretView) editorLines(width int) []string {
+	e := v.ed
+	out := []string{cut("edit "+cutMiddle(clean(e.key), keyMax), width)}
+	view := e.line.View()
+	if e.multi {
+		view = e.area.View()
+	}
+	out = append(out, strings.Split(view, "\n")...)
+	if e.errText != "" {
+		out = append(out, e.errText)
+	}
+	return out
+}
+
+// askKind is the question that the right panel shows in place of the key list.
+type askKind int
+
+const (
+	askNone    askKind = iota
+	askDiscard         // esc in edit mode: discard the changes and read again
+	askLeave           // h or ← in edit mode: discard the changes and go back to the tree
+	askQuit            // q or ctrl+c: quit and lose the changes
+	askSave            // s: write the staged changes
+)
+
+// askResult is the answer to a question.
+type askResult int
+
+const (
+	answerNo askResult = iota
+	answerYes
+)
+
+// askLines gives the lines of the open question in width. The save question lists the staged
+// keys, never a value.
+func (v secretView) askLines(width int) []string {
+	switch v.ask {
+	case askQuit:
+		return wrap("Quit and discard the staged changes? y/N", width)
+	case askDiscard, askLeave:
+		return wrap("Discard the staged changes? y/N", width)
+	case askSave:
+		out := []string{cut("Save version "+strconv.Itoa(v.s.Version+1)+"?", width), ""}
+		for _, k := range v.stagedKeys() {
+			out = append(out, cut("  changed  "+cutMiddle(clean(k), keyMax), width))
+		}
+		return out
+	}
+	return nil
+}
+
+// answer closes the open question with the answer msg. y is yes, and in the quit question a second
+// ctrl+c is yes too. Every other key is no.
+func (v secretView) answer(msg tea.KeyPressMsg) (secretView, askResult) {
+	k := v.ask
+	v.ask = askNone
+	if key.Matches(msg, keyYes) || k == askQuit && key.Matches(msg, keyCtrlC) {
+		return v, answerYes
+	}
+	return v, answerNo
+}
+
+// writeMsg is the result of Write. save is the save number of browse. It is not keyed by the
+// login: a save that ends during a new login still gives its result.
+type writeMsg struct {
+	save    int
+	version int
+	err     error
+}
+
+// recheckMsg asks the model to check the token after a Denied save. A dead token goes to the
+// login screen; with a live token nothing more happens.
+type recheckMsg struct{}
+
+// saved gives the view with the result of the save. On success the staged data is the data of
+// the new version, edit mode ends and all values hide, and an open question closes: there are no
+// changes to ask about. No read follows: the server has what was sent. On an error the staged
+// changes and edit mode stay.
+func (v secretView) saved(version int, err error) secretView {
+	v.saving = false
+	if err != nil {
+		v.saveErr = saveError(err, v.s.Version)
+		return v
+	}
+	v.s.Data, v.s.Version, v.saveErr, v.ask = v.staged, version, "", askNone
+	v.note = "saved version " + strconv.Itoa(version)
+	return v.stopEdit().hideAll()
+}
+
+// checked gives the view with the result of the check read after a new login. The check read
+// comes after a save that ran (browse.checkAfterSave). Without an edit, it loads the secret as a
+// read does, so that a later edit starts from the latest version; the note stays, and a network or
+// server error keeps the view. In edit mode it does not call
+// loaded: the staged data and the version that the user read stay, so that a save uses the cas of
+// that version. A newer version gives a note. A 404 is no token problem (somebody deleted the
+// secret): the changes stay, so that the user can copy them, and a note says that a save will be
+// refused. Denied ends edit mode, and the changes go: the new token may not see them. Other errors
+// keep the view: the save shows the error if it stays.
+func (v secretView) checked(s bao.Secret, err error) secretView {
+	var be *bao.Error
+	switch {
+	case !v.editing:
+		// A network or server error keeps the view that the user has. The note stays: it can be
+		// the note of a save that ran across the login.
+		if err != nil && (!errors.As(err, &be) || be.Kind != bao.Denied && be.Status != 404) {
+			return v
+		}
+		n := newSecretView(v.mount, v.path).loaded(s, err)
+		n.readOnly, n.note = v.readOnly, v.note
+		return n
+	case err == nil && s.Version > v.s.Version:
+		v.note = "version " + strconv.Itoa(s.Version) + " is the latest; a save will be refused"
+	case errors.As(err, &be) && be.Status == 404:
+		v.note = "no secret at this path now; a save will be refused"
+	case errors.As(err, &be) && be.Kind == bao.Denied:
+		lost := v.changedKeys()
+		n := newSecretView(v.mount, v.path).loaded(bao.Secret{}, err)
+		n.readOnly = v.readOnly
+		if len(lost) > 0 {
+			n.errText = "The new token cannot read this secret. The staged changes for " +
+				strings.Join(lost, ", ") + " were lost."
+		}
+		return n
+	}
+	return v
+}
+
+// changedKeys gives the names of the changed keys, for a message: the staged keys and the key of
+// the open editor when its text changed.
+func (v secretView) changedKeys() []string {
+	keys := v.stagedKeys()
+	if v.ed != nil && v.ed.text() != v.ed.start && !slices.Contains(keys, v.ed.key) {
+		keys = append(keys, v.ed.key)
+		slices.Sort(keys)
+	}
+	for i, k := range keys {
+		keys[i] = cutMiddle(clean(k), keyMax)
+	}
+	return keys
+}

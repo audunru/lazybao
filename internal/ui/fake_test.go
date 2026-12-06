@@ -20,6 +20,7 @@ type fakeClient struct {
 	mounts func(ctx context.Context) ([]string, error)
 	list   func(ctx context.Context, mount, path string) ([]string, error)
 	read   func(ctx context.Context, mount, path string) (bao.Secret, error)
+	write  func(ctx context.Context, mount, path string, data map[string]any, cas int) (int, error)
 
 	mu      sync.Mutex
 	token   string
@@ -27,6 +28,14 @@ type fakeClient struct {
 	nMounts int      // the number of ListMounts calls
 	listed  []string // mount + "/" + path of each List call
 	reads   []string // mount + "/" + path of each Read call
+	writes  []fakeWrite
+}
+
+// fakeWrite is one Write call.
+type fakeWrite struct {
+	Path string // mount + "/" + path
+	Data map[string]any
+	CAS  int
 }
 
 func (f *fakeClient) Address() string { return f.addr }
@@ -79,6 +88,22 @@ func (f *fakeClient) Read(ctx context.Context, mount, path string) (bao.Secret, 
 		return bao.Secret{}, nil
 	}
 	return f.read(ctx, mount, path)
+}
+
+func (f *fakeClient) Write(ctx context.Context, mount, path string, data map[string]any, cas int) (int, error) {
+	f.mu.Lock()
+	f.writes = append(f.writes, fakeWrite{Path: mount + "/" + path, Data: data, CAS: cas})
+	f.mu.Unlock()
+	if f.write == nil {
+		return cas + 1, nil
+	}
+	return f.write(ctx, mount, path, data, cas)
+}
+
+func (f *fakeClient) writeCalls() []fakeWrite {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]fakeWrite(nil), f.writes...)
 }
 
 func (f *fakeClient) mountCalls() int {
@@ -228,4 +253,23 @@ func (f *frames) waitUntil(t *testing.T, what string, ok func(frame string) bool
 // lastLine is the last line of frame: the help line.
 func lastLine(frame string) string {
 	return frame[strings.LastIndex(frame, "\n")+1:]
+}
+
+// count is the number of frames so far, for anySince.
+func (f *frames) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.all)
+}
+
+// anySince reports whether a frame after the first from frames contains s.
+func (f *frames) anySince(from int, s string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, v := range f.all[from:] {
+		if strings.Contains(v, s) {
+			return true
+		}
+	}
+	return false
 }

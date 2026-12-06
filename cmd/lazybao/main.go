@@ -33,6 +33,7 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 	var mounts []string
 	fs.Func("mount", "a KV v2 mount to show (repeatable); lazybao then does not list the mounts", parseMount(&mounts))
 	hideAfter := fs.Duration("hide-after", 30*time.Second, "hide shown values after this idle time")
+	readOnly := fs.Bool("read-only", false, "disable all writes")
 	err := fs.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
 		fs.SetOutput(stdout)
@@ -70,7 +71,7 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "lazybao: the connection settings are not valid")
 		return 1
 	}
-	final, err := newProgram(ui.Safe(ui.New(client, ui.Options{Mounts: mounts, HideAfter: *hideAfter})), stdin, stdout).Run()
+	final, err := newProgram(ui.Safe(ui.New(client, ui.Options{Mounts: mounts, HideAfter: *hideAfter, ReadOnly: *readOnly})), stdin, stdout).Run()
 	return exitCode(final, err, stderr)
 }
 

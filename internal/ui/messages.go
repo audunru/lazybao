@@ -133,3 +133,27 @@ func readError(err error) string {
 	}
 	return listError(err)
 }
+
+// deniedSaveText is the text of a save that got Denied. It is about the token of that save, so a
+// new login clears it.
+const deniedSaveText = "permission denied: this token cannot write here"
+
+// oldTokenSaveText is the text of a save of the old token that got Denied after a new login. The
+// new token was checked at the login, so the save can work with it.
+const oldTokenSaveText = "the old token could not save; press s to save with the new token" //nolint:gosec // G101: a message, not a credential.
+
+// saveError returns the text that the secret panel shows when a save fails. version is the
+// version that the user read. It never shows the text of err.
+func saveError(err error, version int) string {
+	var be *bao.Error
+	if errors.As(err, &be) {
+		switch be.Kind {
+		case bao.Conflict:
+			return fmt.Sprintf("the secret changed after you read version %d. Your staged changes are kept: "+
+				"copy what you need, then press esc to discard and reload.", version)
+		case bao.Denied:
+			return deniedSaveText
+		}
+	}
+	return "cannot save: " + kindText(err)
+}

@@ -3,10 +3,13 @@
 package bao_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -120,8 +123,11 @@ func TestListNarrow(t *testing.T) {
 	if err != nil {
 		t.Fatal("List failed")
 	}
-	if !slices.Equal(keys, []string{"api/", "db", "types", "versioned"}) {
-		t.Errorf("keys = %v", keys)
+	// The write tests can add edit/ at the same time.
+	for _, k := range []string{"api/", "db", "types", "versioned"} {
+		if !slices.Contains(keys, k) {
+			t.Errorf("keys = %v; want %q in them", keys, k)
+		}
 	}
 	for _, path := range []string{"", "lazybao-test/"} {
 		_, err = c.List(context.Background(), "secret", path)
@@ -173,4 +179,84 @@ func TestReadNarrowDenied(t *testing.T) {
 	_, err := c.Read(context.Background(), "secret", seed.Prefix+"/other/config")
 	integration.LogErr(t, err)
 	wantKind(t, err, bao.Denied)
+}
+
+func typesData(t *testing.T) map[string]any {
+	t.Helper()
+	for _, sec := range seed.Secrets() {
+		if sec.Path == seed.Prefix+"/app/types" {
+			return sec.Versions[0]
+		}
+	}
+	t.Fatal("no types seed secret")
+	return nil
+}
+
+// roundTrip encodes data as JSON and decodes it with UseNumber, as integration.Get does.
+func roundTrip(t *testing.T, data map[string]any) map[string]any {
+	t.Helper()
+	b, err := json.Marshal(data)
+	if err != nil {
+		t.Fatal("encode the seed data")
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	var out map[string]any
+	if err := dec.Decode(&out); err != nil {
+		t.Fatal("decode the seed data")
+	}
+	return out
+}
+
+func TestWriteBothTokens(t *testing.T) {
+	for _, token := range []string{seed.RootToken, seed.NarrowToken} {
+		path := integration.EditPath(t)
+		data := typesData(t)
+		if v := integration.Put(t, path, data); v != 1 {
+			t.Fatalf("Put version = %d; want 1", v)
+		}
+		changed := map[string]any{}
+		for k, v := range data {
+			changed[k] = v
+		}
+		changed["string"] = seed.EditValues()[0]
+		v, err := connect(t, token).Write(context.Background(), "secret", path, changed, 1)
+		integration.LogErr(t, err)
+		if err != nil || v != 2 {
+			t.Fatalf("Write = %d, error %v; want 2, nil", v, err)
+		}
+		version, got := integration.Get(t, path)
+		if version != 2 {
+			t.Errorf("version = %d; want 2", version)
+		}
+		if got["string"] != seed.EditValues()[0] {
+			t.Error(`"string" did not change`)
+		}
+		// Compare after a JSON round trip with UseNumber, as Get decodes.
+		want := roundTrip(t, data)
+		for k := range want {
+			if k == "string" {
+				continue
+			}
+			if !reflect.DeepEqual(got[k], want[k]) {
+				t.Errorf("key %q changed", k)
+			}
+		}
+		if len(got) != len(want) {
+			t.Errorf("keys = %d; want %d", len(got), len(want))
+		}
+	}
+}
+
+func TestWriteConflictReal(t *testing.T) {
+	path := integration.EditPath(t)
+	integration.Put(t, path, map[string]any{"k": seed.EditValues()[1]})
+	integration.Put(t, path, map[string]any{"k": seed.EditValues()[2]})
+	_, err := connect(t, seed.RootToken).Write(context.Background(), "secret", path,
+		map[string]any{"k": seed.EditValues()[3]}, 1)
+	integration.LogErr(t, err)
+	wantKind(t, err, bao.Conflict)
+	if v, _ := integration.Get(t, path); v != 2 {
+		t.Errorf("version = %d; want 2", v)
+	}
 }

@@ -3,8 +3,8 @@
 A terminal UI for OpenBao KV v2 secrets. It is modelled on the OpenBao web UI.
 
 **Status: Not ready for use.** The program connects to OpenBao and logs in with a token. It
-can browse the paths and show the current version of a secret. It cannot change secrets yet.
-There is no release yet.
+can browse the paths, show the current version of a secret and change its values. It cannot add
+or delete keys yet. There is no release yet.
 
 ## Build from source
 
@@ -95,6 +95,65 @@ Shown values hide after 30 s with no key press. `--hide-after` sets that idle ti
 also works over SSH. lazybao cannot see if the terminal accepted it, so it says "sent … to the
 clipboard". Some terminals ignore OSC 52, for example macOS Terminal. In tmux, set
 `set -g set-clipboard on`. lazybao does not clear the clipboard.
+
+## Edit
+
+`e` on a secret starts edit mode. The head line shows `version N · edit · M staged`. The values are
+hidden until you show them. Nothing is written before you press `s` and then `y`.
+
+| Key | Action |
+|---|---|
+| `j`/`k`, `↓`/`↑` | move the cursor |
+| `enter` | open the editor for the value at the cursor |
+| `a` | show all values; when all are shown, hide all |
+| `y` | copy the staged value at the cursor to the clipboard |
+| `s` | save. It asks for confirmation. With no change: "nothing to save" |
+| `esc` | leave edit mode. With staged changes, it asks "Discard the staged changes? y/N" |
+| `h`, `←` | leave the secret. With staged changes, it asks the same question |
+| `q`, `ctrl+c` | quit. With staged changes, it asks "Quit and discard the staged changes? y/N" |
+| `?` | show or hide all keys |
+
+In a question, `y` is yes and every other key is no. In the quit question, a second `ctrl+c` also
+quits.
+
+A changed key has a `~` before its name. There is no show key for one value in edit mode: the
+editor shows the value in clear text.
+
+A string with no line break opens in a one-line editor. A string with a line break, and every
+value that is not a string, opens in a text area. A value that is not a string shows as JSON, and
+the text must be valid JSON when you stage it. A string stays a string: the text is the value.
+
+| Key | Action |
+|---|---|
+| `enter` | one-line editor: stage the value |
+| `ctrl+d` | text area: stage the value. `enter` adds a line |
+| `ctrl+e` | one-line editor: move the text to the text area |
+| `ctrl+u` | one-line editor: erase the text |
+| `esc` | cancel. The staged value does not change |
+
+In an editor, all keys are typed, also `q` and `?`. Use `ctrl+c` to quit. You can paste text.
+Shown values do not hide while an editor is open.
+
+`s` asks "Save version N+1?" and lists the keys that changed. It shows only the key names, never
+a value. `y` writes. Every other key cancels and writes nothing. One save writes one new version of
+the whole secret, as the OpenBao web UI does. lazybao sends the version that you read as `cas`, so
+OpenBao refuses the write when somebody else wrote a newer version. lazybao never merges changes.
+After a save, edit mode ends and the values are hidden.
+
+When the write is refused because the secret changed, lazybao says so and keeps your staged
+changes. Copy what you need, then press `esc` and `y` to discard the changes and read the new
+version. When the token cannot write to the path, lazybao says so. When the token is not valid
+any more, lazybao goes to the login screen. Other errors show a short text, and `s` tries again.
+
+When the token expires, lazybao asks for a new token and keeps your staged changes. After the
+login, lazybao reads the secret again. The save still uses the version that you read. When the new
+token cannot read the secret, the staged changes are lost, and lazybao names the keys.
+
+`--read-only` blocks all writes. `e` then shows a note and does not start edit mode.
+
+Known limitation: you cannot edit a string value with a tab, a carriage return, another control
+character or the replacement character U+FFFD in this version. The editor would change it. lazybao
+shows a note and opens no editor.
 
 ## License
 

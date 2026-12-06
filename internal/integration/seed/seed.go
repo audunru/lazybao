@@ -73,19 +73,32 @@ func Secrets() []Secret {
 	}
 }
 
+// EditValues returns the fixed strings that the write tests type. All are in Needles().
+func EditValues() []string {
+	return []string{
+		"lazybao-it-edit1-3c9e61b7a2d4",
+		"lazybao-it-edit2-8f04d5e1b6a7",
+		"lazybao-it-edit3-a17b92c3e058",
+		"lazybao-it-edit4-5d6e8f20c19b",
+	}
+}
+
 // Needle is a search term of the leak scan. Name is safe to print; Value is not.
 type Needle struct {
 	Name  string
 	Value string
 }
 
-// Needles returns the search terms of the leak scan: both tokens, and each string of 8 characters
+// Needles returns the search terms of the leak scan: both tokens, the edit values, and each string of 8 characters
 // or more and each number in the seed secrets. true, false, null and short strings are not search
 // terms: they occur in all output.
 func Needles() []Needle {
 	needles := []Needle{
 		{Name: "root token", Value: RootToken},
 		{Name: "narrow token", Value: NarrowToken},
+	}
+	for i, v := range EditValues() {
+		needles = append(needles, Needle{Name: fmt.Sprintf("edit value %d", i+1), Value: v})
 	}
 	for _, s := range Secrets() {
 		for i, version := range s.Versions {

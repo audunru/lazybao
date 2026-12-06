@@ -4,6 +4,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -44,11 +45,13 @@ func tickIn(d time.Duration) tea.Cmd {
 }
 
 // lookupMsg is the result of LookupSelf. recheck is true for the check when the time of the token
-// is up.
+// is up, and for the check after a Denied save. save is true for the check after a Denied save:
+// the tick runs already, so its result starts no new tick.
 type lookupMsg struct {
 	info    bao.TokenInfo
 	err     error
 	recheck bool
+	save    bool
 }
 
 type model struct {
@@ -74,6 +77,9 @@ type model struct {
 	help help.Model
 	// sent is the size that browse has now. The help height changes it.
 	sent tea.WindowSizeMsg
+	// keep is true when the token died with changes or while a save ran: the next login keeps
+	// browse. asking is true while the login or the connecting screen shows the quit question.
+	keep, asking bool
 }
 
 // Options are the settings of the UI.
@@ -83,6 +89,8 @@ type Options struct {
 	Mounts []string
 	// HideAfter is the idle time after which the shown values are hidden. 0 or less means 30 s.
 	HideAfter time.Duration
+	// ReadOnly blocks all writes: e does not start edit mode.
+	ReadOnly bool
 }
 
 // New returns the root model. It starts with the login screen when c has no token.
@@ -131,30 +139,60 @@ func (m model) lookup() tea.Cmd {
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case lookupMsg:
+		if msg.save && m.state != ready {
+			// A late check of a save: the user is on the login screen already, or logs in.
+			return m, nil
+		}
+		// The question goes: the screen that it was on goes too.
+		m.asking = false
 		var be *bao.Error
 		if msg.err != nil && msg.recheck && (!errors.As(msg.err, &be) || be.Kind != bao.Denied) {
 			// During the check at expiry, only Denied means that the token is dead. After another
 			// error (a network or server failure), try again later.
+			if msg.save {
+				var cmd tea.Cmd
+				m.browse, cmd = m.browse.tokenChecked()
+				return m, cmd
+			}
 			return m, tickIn(tickEvery)
 		}
 		if msg.err != nil {
+			if msg.recheck {
+				// A save that runs can end on the login screen (writeMsg), so it keeps browse too.
+				m.keep = m.browse.sec.hasChanges() || m.browse.sec.saving
+			}
 			m.state, m.errMsg = login, errorMessage(msg.err, m.client.Address())
 			return m, nil
 		}
 		m.state, m.info, m.errMsg = ready, msg.info, ""
 		var load tea.Cmd
-		if !msg.recheck {
+		switch {
+		case !msg.recheck && m.keep:
+			// A new login after a dead token with changes keeps browse, and with it the changes.
+			m.gen++
+			m.keep = false
+			m.browse, load = m.browse.relogin(m.gen)
+			m = m.resize()
+		case !msg.recheck:
 			// A new login makes the tree again; the check at expiry keeps it.
 			m.gen++
 			m.browse, load = newBrowse(m.ctx, m.client, m.opts, m.gen, m.clock)
 			m.sent = m.browseSize()
 			m.browse, _ = m.browse.update(m.sent)
 		}
+		m.expiresAt = time.Time{}
+		if !msg.info.NoExpiry {
+			m.expiresAt = expiresAt(time.Now(), msg.info.TTL)
+		}
+		if msg.save {
+			// The token of a Denied save is alive: a check read that waits can run now.
+			var cmd tea.Cmd
+			m.browse, cmd = m.browse.tokenChecked()
+			return m, tea.Batch(load, cmd)
+		}
 		if msg.info.NoExpiry {
-			m.expiresAt = time.Time{}
 			return m, load
 		}
-		m.expiresAt = expiresAt(time.Now(), msg.info.TTL)
 		return m, tea.Batch(load, tick(m.expiresAt))
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -170,10 +208,48 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// The time is up. Ask the server again: a renewed token gets a new TTL. A token that has
 		// expired gives an error, and as in the web UI, the user goes back to the login screen.
 		return m, m.lookup()
+	case quitMsg:
+		m.cancel()
+		return m, tea.Quit
+	case writeMsg:
+		// The result of a save goes to browse in every state, also on the login screen: it is
+		// keyed by its save number, not by the login.
+		var cmd tea.Cmd
+		m.browse, cmd = m.browse.update(msg)
+		return m.resize(), cmd
+	case recheckMsg:
+		// A Denied save: check the token. A dead token goes to the login screen.
+		if m.state != ready {
+			return m, nil
+		}
+		check := m.lookup()
+		return m, func() tea.Msg {
+			msg, _ := check().(lookupMsg)
+			msg.save = true
+			return msg
+		}
 	case tea.KeyPressMsg:
+		if m.state != ready && m.asking {
+			// y or a second ctrl+c quits. Every other key is no, and is not typed.
+			m.asking = false
+			if key.Matches(msg, keyYes) || key.Matches(msg, keyCtrlC) {
+				m.cancel()
+				return m, tea.Quit
+			}
+			return m, nil
+		}
+		// With kept changes, ctrl+c on the login screen asks, and q or ctrl+c while the new login
+		// connects (LookupSelf can wait long on a server that does not answer).
+		if m.browse.sec.hasChanges() && (m.state == login && key.Matches(msg, keyCtrlC) ||
+			m.state == connecting && key.Matches(msg, keyCtrlC, keyQuit)) {
+			m.asking = true
+			return m, nil
+		}
+		// With changes in the secret view, q and ctrl+c go to browse: they ask the quit question.
+		asks := m.state == ready && m.browse.asksQuit()
 		switch {
-		case key.Matches(msg, keyCtrlC),
-			key.Matches(msg, keyQuit) && (m.state == connecting || m.state == ready && !m.browse.inputActive()):
+		case key.Matches(msg, keyCtrlC) && !asks,
+			key.Matches(msg, keyQuit) && (m.state == connecting || m.state == ready && !m.browse.inputActive() && !asks):
 			m.cancel()
 			return m, tea.Quit
 		case key.Matches(msg, keyHelp) && m.state == ready && !m.browse.inputActive():
@@ -233,13 +309,14 @@ func (m model) View() tea.View {
 	var b strings.Builder
 	switch m.state {
 	case connecting:
-		b.WriteString("lazybao   " + m.client.Address() + "\n\nConnecting to " + m.client.Address() + "…\n\n" + m.helpText(1) + "\n")
+		b.WriteString("lazybao   " + m.client.Address() + "\n\nConnecting to " + m.client.Address() + "…\n\n" +
+			m.keptText() + m.helpText(1) + "\n")
 	case login:
 		b.WriteString("lazybao   " + m.client.Address() + "\n\nToken: " + m.input.View() + "\n\n")
 		if m.errMsg != "" {
 			b.WriteString("✗ " + m.errMsg + "\n\n")
 		}
-		b.WriteString(m.helpText(1) + "\n")
+		b.WriteString(m.keptText() + m.helpText(1) + "\n")
 	case ready:
 		size := m.browseSize()
 		b.WriteString(statusLine(m.info, m.expiresAt, time.Now(), m.width) + "\n" + m.browse.view(size.Width, size.Height) +
@@ -248,10 +325,26 @@ func (m model) View() tea.View {
 	return tea.NewView(b.String())
 }
 
+// keptText is the text of the login and the connecting screen about kept changes, and the quit
+// question when it shows. It is "" without changes.
+func (m model) keptText() string {
+	var s string
+	if m.browse.sec.hasChanges() {
+		s = "Your staged changes for " + clean(m.browse.sec.mount+"/"+m.browse.sec.path) +
+			" are kept. Log in again to save them.\n\n"
+	}
+	if m.asking {
+		s += "Quit and discard the staged changes? y/N\n\n"
+	}
+	return s
+}
+
 // bindings gives the help list of the screen that shows now.
 func (m model) bindings() []key.Binding {
 	all := m.help.ShowAll
 	switch {
+	case m.state != ready && m.asking:
+		return askHelp
 	case m.state == connecting:
 		return connectingHelp
 	case m.state == login:
@@ -260,10 +353,23 @@ func (m model) bindings() []key.Binding {
 		return noKeysFullHelp
 	case m.browse.focus == keysFocus && !m.browse.sec.hasKeys():
 		return noKeysShortHelp
+	case m.browse.focus == keysFocus && m.browse.sec.ask != askNone:
+		return askHelp
+	case m.browse.focus == keysFocus && m.browse.sec.saving:
+		// While a save runs, only ctrl+c does something.
+		return connectingHelp
+	case m.browse.focus == keysFocus && m.browse.sec.editorOpen() && m.browse.sec.ed.multi:
+		return areaEditorHelp
+	case m.browse.focus == keysFocus && m.browse.sec.editorOpen():
+		return lineEditorHelp
+	case m.browse.focus == keysFocus && m.browse.sec.editing && all:
+		return editFullHelp
+	case m.browse.focus == keysFocus && m.browse.sec.editing:
+		return editShortHelp
 	case m.browse.focus == keysFocus && all:
-		return secretFullHelp
+		return m.withoutEdit(secretFullHelp)
 	case m.browse.focus == keysFocus:
-		return secretShortHelp
+		return m.withoutEdit(secretShortHelp)
 	case m.browse.going:
 		return goToHelp
 	case m.browse.filtering:
@@ -272,6 +378,21 @@ func (m model) bindings() []key.Binding {
 		return treeFullHelp
 	}
 	return treeShortHelp
+}
+
+// withoutEdit gives bs with e disabled when lazybao runs with --read-only, so that the help does
+// not show it.
+func (m model) withoutEdit(bs []key.Binding) []key.Binding {
+	if !m.opts.ReadOnly {
+		return bs
+	}
+	bs = slices.Clone(bs)
+	for i := range bs {
+		if slices.Equal(bs[i].Keys(), keyEdit.Keys()) {
+			bs[i].SetEnabled(false)
+		}
+	}
+	return bs
 }
 
 // helpText is the key help in at most maxLines lines of the window width. The note of a copy shows
