@@ -406,7 +406,14 @@ func TestReadDenied(t *testing.T) {
 }
 
 func TestReadBadShape(t *testing.T) {
-	c, _ := listClient(t, reply(200, "application/json", `{"data":{"data":"x"}}`))
-	_, err := c.Read(context.Background(), "secret", "a")
-	wantKind(t, err, Other, 0)
+	for name, body := range map[string]string{
+		"no metadata":        `{"data":{"data":"x"}}`,
+		"data of wrong type": `{"data":{"data":"x","metadata":{"version":1,"deletion_time":"","destroyed":false}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _ := listClient(t, reply(200, "application/json", body))
+			_, err := c.Read(context.Background(), "secret", "a")
+			wantKind(t, err, Other, 0)
+		})
+	}
 }
