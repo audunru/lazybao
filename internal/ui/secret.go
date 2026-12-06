@@ -91,7 +91,7 @@ func (v secretView) key(msg tea.KeyPressMsg) (secretView, tea.Cmd) {
 		}
 	case "y":
 		// Copy works on a hidden value and does not show it. The text is raw: OSC 52 is base64.
-		k := clean(v.keys[v.cursor])
+		k := cut(clean(v.keys[v.cursor]), keyMax)
 		text, err := valueText(v.s.Data[v.keys[v.cursor]])
 		if err != nil {
 			v.note = "cannot copy " + k
@@ -116,6 +116,9 @@ func (v secretView) hideAll() secretView {
 func (v secretView) help() string {
 	if v.note != "" {
 		return v.note
+	}
+	if v.loading || v.errText != "" || v.s.Destroyed || v.s.Deleted || len(v.keys) == 0 {
+		return "h back · q quit"
 	}
 	return "enter show · a show all · y copy · h back · q quit"
 }

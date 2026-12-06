@@ -453,3 +453,59 @@ func TestCopyHelpLine(t *testing.T) {
 	finish(t, tm, keyQ)
 	noValue(t, f)
 }
+
+// helpIsBack fails when the last frame has a key help line with more than the keys h and q.
+func helpIsBack(t *testing.T, f *frames) {
+	t.Helper()
+	last := f.current()
+	if !strings.Contains(last, "h back · q quit") || strings.Contains(last, "y copy") {
+		t.Error("the help line is not only h back and q quit")
+	}
+}
+
+func TestSecretShortHelpLine(t *testing.T) {
+	deleted := bao.Secret{Version: 2, Deleted: true}
+	for name, tc := range map[string]struct {
+		read func(context.Context, string, string) (bao.Secret, error)
+		want string
+	}{
+		"deleted":   {secrets(map[string]bao.Secret{"app/db": deleted}), "version 2 is deleted"},
+		"empty":     {secrets(map[string]bao.Secret{"app/db": {Version: 1}}), "no keys"},
+		"read fail": {readFails(&bao.Error{Kind: bao.Denied, Op: "read the secret", Status: 403}), "permission denied"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, tm, f := openSecret(t, tc.read)
+			f.waitFor(t, tc.want)
+			helpIsBack(t, f)
+			finish(t, tm, keyQ)
+		})
+	}
+}
+
+func TestSecretLoadingHelpLine(t *testing.T) {
+	release := make(chan struct{})
+	_, tm, f := openSecret(t, func(context.Context, string, string) (bao.Secret, error) {
+		<-release
+		return dbSecret, nil
+	})
+	f.waitFor(t, "loading…")
+	helpIsBack(t, f)
+	close(release)
+	f.waitFor(t, "password")
+	finish(t, tm, keyQ)
+}
+
+func TestCopyNoteLongKey(t *testing.T) {
+	long := strings.Repeat("k", 200)
+	_, tm, f := openSecret(t, secrets(map[string]bao.Secret{"app/db": {Version: 1, Data: map[string]any{long: "VAL-LONG"}}}))
+	f.waitFor(t, "kkkk")
+	tm.Send(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	f.waitFor(t, "copied kkkk")
+	for _, line := range strings.Split(f.current(), "\n") {
+		if w := lipgloss.Width(line); w > 80 {
+			t.Errorf("a line is %d cells wide, want at most 80", w)
+		}
+	}
+	finish(t, tm, keyQ)
+	noValue(t, f)
+}
