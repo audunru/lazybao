@@ -20,6 +20,7 @@ type fakeClient struct {
 	mounts func(ctx context.Context) ([]string, error)
 	list   func(ctx context.Context, mount, path string) ([]string, error)
 	read   func(ctx context.Context, mount, path string) (bao.Secret, error)
+	write  func(ctx context.Context, mount, path string, data map[string]any, cas int) (int, error)
 
 	mu      sync.Mutex
 	token   string
@@ -27,6 +28,14 @@ type fakeClient struct {
 	nMounts int      // the number of ListMounts calls
 	listed  []string // mount + "/" + path of each List call
 	reads   []string // mount + "/" + path of each Read call
+	writes  []fakeWrite
+}
+
+// fakeWrite is one Write call.
+type fakeWrite struct {
+	Path string // mount + "/" + path
+	Data map[string]any
+	CAS  int
 }
 
 func (f *fakeClient) Address() string { return f.addr }
@@ -79,6 +88,23 @@ func (f *fakeClient) Read(ctx context.Context, mount, path string) (bao.Secret, 
 		return bao.Secret{}, nil
 	}
 	return f.read(ctx, mount, path)
+}
+
+func (f *fakeClient) Write(ctx context.Context, mount, path string, data map[string]any, cas int) (int, error) {
+	f.mu.Lock()
+	f.writes = append(f.writes, fakeWrite{Path: mount + "/" + path, Data: data, CAS: cas})
+	f.mu.Unlock()
+	if f.write == nil {
+		return cas + 1, nil
+	}
+	return f.write(ctx, mount, path, data, cas)
+}
+
+//nolint:unused // the edit tests of the next tasks use it
+func (f *fakeClient) writeCalls() []fakeWrite {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]fakeWrite(nil), f.writes...)
 }
 
 func (f *fakeClient) mountCalls() int {
