@@ -11,6 +11,7 @@ import (
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/audunru/lazybao/internal/bao"
 )
@@ -241,7 +242,7 @@ func (m model) View() tea.View {
 		b.WriteString(m.helpText(1) + "\n")
 	case ready:
 		size := m.browseSize()
-		b.WriteString(cut("lazybao   "+statusLine(m.info, m.expiresAt, time.Now()), m.width) + "\n" + m.browse.view(size.Width, size.Height) +
+		b.WriteString(statusLine(m.info, m.expiresAt, time.Now(), m.width) + "\n" + m.browse.view(size.Width, size.Height) +
 			"\n" + m.helpText(m.helpMax()))
 	}
 	return tea.NewView(b.String())
@@ -282,14 +283,19 @@ func (m model) helpText(maxLines int) string {
 	return helpView(m.help, m.bindings(), m.width, maxLines)
 }
 
-// statusLine returns the facts about the token at now. It never holds the token. The text from the
-// server is cleaned of control characters. The expiry comes before the policies: a long list of
-// policies is cut, and the expiry stays.
-func statusLine(info bao.TokenInfo, expiresAt, now time.Time) string {
+// statusLine returns the top line with the facts about the token at now, in width cells. It never
+// holds the token. The text from the server is cleaned of control characters. The expiry comes
+// before the policies. When the line does not fit, the display name is shortened so that the
+// expiry stays, with room for the "…" of the cut policies.
+func statusLine(info bao.TokenInfo, expiresAt, now time.Time, width int) string {
 	policies := make([]string, len(info.Policies))
 	for i, p := range info.Policies {
 		policies[i] = clean(p)
 	}
-	return "token: " + clean(info.DisplayName) + " · " + expiry(expiresAt, now) + " · policies: " +
-		strings.Join(policies, ", ")
+	const head = "lazybao   token: "
+	name, exp, rest := clean(info.DisplayName), " · "+expiry(expiresAt, now), " · policies: "+strings.Join(policies, ", ")
+	if lipgloss.Width(head+name+exp+rest) > width {
+		name = cutMiddle(name, max(width-lipgloss.Width(head+exp)-1, 1))
+	}
+	return cut(head+name+exp+rest, width)
 }

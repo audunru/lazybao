@@ -262,3 +262,25 @@ func TestStatusLineNarrow(t *testing.T) {
 	})
 	finish(t, tm, keyQ)
 }
+
+func TestStatusLineNarrowKeepsExpiry(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ttl  time.Duration
+		want string
+	}{
+		{"token", 768 * time.Hour, "expires in 32d"},
+		{"oidc-first.last@example.com-30", 23*time.Hour + 14*time.Minute, "expires in 23h 14m"},
+	} {
+		c := browseClient([]string{"secret"}, nil)
+		c.lookup = okLookup(bao.TokenInfo{DisplayName: tc.name, Policies: []string{"default", "app-read"}, TTL: tc.ttl})
+		tm, f := start(t, c)
+		tm.Send(tea.WindowSizeMsg{Width: 40, Height: 10})
+		f.waitUntil(t, "with the expiry "+tc.want+" in a status line of 40 cells", func(frame string) bool {
+			status, _, _ := strings.Cut(frame, "\n")
+			return strings.HasPrefix(status, "lazybao   token: ") && strings.Contains(status, tc.want) &&
+				maxLineWidth(status) <= 40
+		})
+		finish(t, tm, keyQ)
+	}
+}
