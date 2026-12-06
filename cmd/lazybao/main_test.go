@@ -263,6 +263,11 @@ func TestHideAfterFlag(t *testing.T) {
 }
 
 func TestHideAfterFlagValid(t *testing.T) {
+	// The program may start the client from the environment: send nothing to a real server.
+	t.Setenv("BAO_ADDR", "http://127.0.0.1:1")
+	for _, name := range []string{"BAO_TOKEN", "VAULT_ADDR", "VAULT_TOKEN"} {
+		t.Setenv(name, "")
+	}
 	in, out := openDevNull(t), openDevNull(t)
 	fakeTerminals(t, out)
 	var errOut bytes.Buffer
