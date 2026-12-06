@@ -21,11 +21,13 @@ const (
 	keysFocus              // the keys of the secret on the right
 )
 
-// readMsg is the result of Read. gen is the login, seq the read number of browse.
+// readMsg is the result of Read. gen is the login, seq the read number of browse. check is true
+// for the check read after a new login with staged changes.
 type readMsg struct {
 	gen, seq int
 	s        bao.Secret
 	err      error
+	check    bool
 }
 
 // keyMax is the most cells that the key column takes. A longer key name is cut in the middle.

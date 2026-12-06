@@ -530,7 +530,8 @@ func TestSaveWritesOnce(t *testing.T) {
 	tm.Send(keyY)
 	close(release)
 	f.waitGone(t, "saving…")
-	f.waitFor(t, "version 2")
+	// The note "saved version 2" holds "version 2" too, so the check looks at the head line.
+	f.waitUntil(t, "with the head line version 2", func(frame string) bool { return headLine(frame, "version 2") })
 	f.waitUntil(t, "with the note in the help line", func(frame string) bool {
 		return lastLine(frame) == "saved version 2"
 	})
@@ -641,4 +642,16 @@ func TestSaveQuestionResize(t *testing.T) {
 	tm.Send(keyN)
 	f.waitGone(t, "Save version 2?")
 	quitWithChanges(t, tm)
+}
+
+// headLine reports whether a line of the right panel in frame starts with prefix.
+func headLine(frame, prefix string) bool {
+	for l := range strings.SplitSeq(frame, "\n") {
+		for _, part := range strings.Split(l, "│") {
+			if strings.HasPrefix(strings.TrimPrefix(part, " "), prefix) {
+				return true
+			}
+		}
+	}
+	return false
 }

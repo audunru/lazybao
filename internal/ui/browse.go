@@ -167,6 +167,10 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 		if msg.gen != b.gen || msg.seq != b.seq || b.focus != keysFocus {
 			return b, nil
 		}
+		if msg.check {
+			b.sec = b.sec.checked(msg.s, msg.err).scroll(b.secretSize())
+			return b, nil
+		}
 		b.sec = b.sec.loaded(msg.s, msg.err).scroll(b.secretSize())
 	case writeMsg:
 		if msg.save != b.saves || !b.sec.saving {
@@ -342,6 +346,22 @@ func (b browse) open(mount, path string) (browse, tea.Cmd) {
 	return b, func() tea.Msg {
 		s, err := c.Read(ctx, mount, path)
 		return readMsg{gen: gen, seq: seq, s: s, err: err}
+	}
+}
+
+// relogin gives browse to login gen, after a new login with changes. The tree and the secret view
+// stay. The open secret is read again with the new token, as a check that the token can read it.
+// The text of a failed save goes: it is about the old token. The values hide, because the idle
+// timer of the old login is dropped.
+func (b browse) relogin(gen int) (browse, tea.Cmd) {
+	b.gen = gen
+	b.seq++
+	b.sec.saveErr, b.sec.waiting = "", false
+	b.sec = b.sec.hideAll()
+	c, ctx, seq, mount, path := b.client, b.ctx, b.seq, b.sec.mount, b.sec.path
+	return b, func() tea.Msg {
+		s, err := c.Read(ctx, mount, path)
+		return readMsg{gen: gen, seq: seq, s: s, err: err, check: true}
 	}
 }
 

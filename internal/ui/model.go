@@ -77,6 +77,9 @@ type model struct {
 	help help.Model
 	// sent is the size that browse has now. The help height changes it.
 	sent tea.WindowSizeMsg
+	// keep is true when the token died with changes or while a save ran: the next login keeps
+	// browse. asking is true while the login screen shows the quit question.
+	keep, asking bool
 }
 
 // Options are the settings of the UI.
@@ -136,6 +139,10 @@ func (m model) lookup() tea.Cmd {
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case lookupMsg:
+		if msg.save && m.state != ready {
+			// A late check of a save: the user is on the login screen already, or logs in.
+			return m, nil
+		}
 		var be *bao.Error
 		if msg.err != nil && msg.recheck && (!errors.As(msg.err, &be) || be.Kind != bao.Denied) {
 			// During the check at expiry, only Denied means that the token is dead. After another
@@ -146,12 +153,23 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tickIn(tickEvery)
 		}
 		if msg.err != nil {
+			if msg.recheck {
+				// A save that runs can end on the login screen (writeMsg), so it keeps browse too.
+				m.keep = m.browse.sec.hasChanges() || m.browse.sec.saving
+			}
 			m.state, m.errMsg = login, errorMessage(msg.err, m.client.Address())
 			return m, nil
 		}
 		m.state, m.info, m.errMsg = ready, msg.info, ""
 		var load tea.Cmd
-		if !msg.recheck {
+		switch {
+		case !msg.recheck && m.keep:
+			// A new login after a dead token with changes keeps browse, and with it the changes.
+			m.gen++
+			m.keep = false
+			m.browse, load = m.browse.relogin(m.gen)
+			m = m.resize()
+		case !msg.recheck:
 			// A new login makes the tree again; the check at expiry keeps it.
 			m.gen++
 			m.browse, load = newBrowse(m.ctx, m.client, m.opts, m.gen, m.clock)
@@ -202,6 +220,19 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return msg
 		}
 	case tea.KeyPressMsg:
+		if m.state == login && m.asking {
+			// y or a second ctrl+c quits. Every other key is no, and is not typed.
+			m.asking = false
+			if key.Matches(msg, keyYes) || key.Matches(msg, keyCtrlC) {
+				m.cancel()
+				return m, tea.Quit
+			}
+			return m, nil
+		}
+		if m.state == login && key.Matches(msg, keyCtrlC) && m.browse.sec.hasChanges() {
+			m.asking = true
+			return m, nil
+		}
 		// With changes in the secret view, q and ctrl+c go to browse: they ask the quit question.
 		asks := m.state == ready && m.browse.asksQuit()
 		switch {
@@ -272,6 +303,13 @@ func (m model) View() tea.View {
 		if m.errMsg != "" {
 			b.WriteString("✗ " + m.errMsg + "\n\n")
 		}
+		if m.browse.sec.hasChanges() {
+			b.WriteString("Your staged changes for " + clean(m.browse.sec.mount+"/"+m.browse.sec.path) +
+				" are kept. Log in again to save them.\n\n")
+		}
+		if m.asking {
+			b.WriteString("Quit and discard the staged changes? y/N\n\n")
+		}
 		b.WriteString(m.helpText(1) + "\n")
 	case ready:
 		size := m.browseSize()
@@ -287,6 +325,8 @@ func (m model) bindings() []key.Binding {
 	switch {
 	case m.state == connecting:
 		return connectingHelp
+	case m.state == login && m.asking:
+		return askHelp
 	case m.state == login:
 		return loginHelp
 	case m.browse.focus == keysFocus && !m.browse.sec.hasKeys() && all:

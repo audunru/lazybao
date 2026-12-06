@@ -15,6 +15,8 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+
+	"github.com/audunru/lazybao/internal/bao"
 )
 
 // readOnlyNote is the note of e when lazybao runs with --read-only.
@@ -365,4 +367,41 @@ func (v secretView) saved(version int, err error) secretView {
 	v.s.Data, v.s.Version, v.saveErr = v.staged, version, ""
 	v.note = "saved version " + strconv.Itoa(version)
 	return v.stopEdit().hideAll()
+}
+
+// checked gives the view with the result of the check read after a new login. It does not call
+// loaded: the staged data and the version that the user read stay, so that a save uses the cas of
+// that version. A newer version gives a note. When the new token cannot read the secret (Denied or
+// 404), edit mode ends and the changes go. Other errors keep the view: the save shows the error if
+// it stays.
+func (v secretView) checked(s bao.Secret, err error) secretView {
+	var be *bao.Error
+	switch {
+	case err == nil && s.Version > v.s.Version:
+		v.note = "version " + strconv.Itoa(s.Version) + " is the latest; a save will be refused"
+	case errors.As(err, &be) && (be.Kind == bao.Denied || be.Status == 404):
+		lost := v.changedKeys()
+		n := newSecretView(v.mount, v.path).loaded(bao.Secret{}, err)
+		n.readOnly = v.readOnly
+		if len(lost) > 0 {
+			n.errText = "The new token cannot read this secret. The staged changes for " +
+				strings.Join(lost, ", ") + " were lost."
+		}
+		return n
+	}
+	return v
+}
+
+// changedKeys gives the names of the changed keys, for a message: the staged keys and the key of
+// the open editor when its text changed.
+func (v secretView) changedKeys() []string {
+	keys := v.stagedKeys()
+	if v.ed != nil && v.ed.text() != v.ed.start && !slices.Contains(keys, v.ed.key) {
+		keys = append(keys, v.ed.key)
+		slices.Sort(keys)
+	}
+	for i, k := range keys {
+		keys[i] = cutMiddle(clean(k), keyMax)
+	}
+	return keys
 }

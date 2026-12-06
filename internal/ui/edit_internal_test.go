@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/audunru/lazybao/internal/bao"
 )
 
 func ctrl(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Mod: tea.ModCtrl} }
@@ -101,5 +103,13 @@ func TestEditHasChangesWhileTyping(t *testing.T) {
 	v = send(t, v, press("x"))
 	if !v.hasChanges() {
 		t.Error("hasChanges is false for an editor with a change")
+	}
+}
+
+func TestLateSaveCheckOnLoginIgnored(t *testing.T) {
+	m := model{state: login}
+	got, cmd := m.Update(lookupMsg{info: bao.TokenInfo{NoExpiry: true}, recheck: true, save: true})
+	if got.(model).state != login || cmd != nil {
+		t.Error("a late token check of a save left the login screen")
 	}
 }
