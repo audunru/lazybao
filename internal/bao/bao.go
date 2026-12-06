@@ -227,7 +227,9 @@ func (c *client) Write(ctx context.Context, mount, path string, data map[string]
 		map[string]any{"data": data, "options": map[string]any{"cas": cas}})
 	if err != nil {
 		var be *Error
-		errors.As(classify(ctx, c.api, op, err), &be)
+		if !errors.As(classify(ctx, c.api, op, err), &be) {
+			be = &Error{Kind: Other, Op: op}
+		}
 		// The body is never read. A full write of a map with a cas option gets a 400 only for
 		// the refused cas (checked on OpenBao 2.7.3), so a 400 is a conflict.
 		if be.Status == http.StatusBadRequest {

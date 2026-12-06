@@ -454,7 +454,7 @@ func TestWriteSendsFullBodyWithCAS(t *testing.T) {
 		t.Errorf("options.cas = %s; want 3", body.Options["cas"])
 	}
 	if len(body.Data) != 2 || string(body.Data["price"]) != "1.50" || string(body.Data["user"]) != `"u"` {
-		t.Errorf("data has keys %d; price = %s", len(body.Data), body.Data["price"])
+		t.Errorf("data has %d keys; a value is not as sent", len(body.Data))
 	}
 }
 
