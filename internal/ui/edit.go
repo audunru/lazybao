@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textarea"
@@ -150,6 +151,8 @@ func (e editor) text() string {
 // toArea moves text into a new text area, which gets the keys from now on.
 func (e *editor) toArea(text string) {
 	a := textarea.New()
+	// The default limit of 99 lines blocks enter in a longer value. 0 is no limit.
+	a.MaxHeight = 0
 	// As in the token field: no ctrl+v, which reads the clipboard with an external program.
 	a.KeyMap.Paste.SetEnabled(false)
 	a.SetValue(text)
@@ -163,6 +166,10 @@ func (v secretView) editorOpen() bool { return v.ed != nil }
 // openEditor opens the editor of the staged value at the cursor. A string with no "\n" opens a
 // text input; a string with "\n" and every other value open a text area. A value that is not a
 // string shows as the indented JSON of valueText.
+//
+// Deviation from the web UI: a string with a control character other than "\n" opens no editor.
+// The bubbles editors change a tab to spaces and "\r" to "\n", so a save would write a changed
+// value that the save question cannot show.
 func (v secretView) openEditor() secretView {
 	k := v.keys[v.cursor]
 	text, err := valueText(v.staged[k])
@@ -171,6 +178,10 @@ func (v secretView) openEditor() secretView {
 		return v
 	}
 	_, isString := v.staged[k].(string)
+	if isString && strings.ContainsFunc(text, func(r rune) bool { return r != '\n' && unicode.IsControl(r) }) {
+		v.note = "cannot edit " + cutMiddle(clean(k), keyMax) + ": the editor would change its tabs or line breaks"
+		return v
+	}
 	e := &editor{key: k, json: !isString}
 	if isString && !strings.Contains(text, "\n") {
 		e.line = textinput.New()
@@ -220,8 +231,8 @@ func (v secretView) editorInput(msg tea.Msg) (secretView, tea.Cmd) {
 
 // stage closes the editor and puts its text in staged: a string as it is, else the parsed JSON.
 // Text that does not parse keeps the editor open with a message. Text that did not change keeps
-// the value as it is: the editor shows the value with its control characters removed (a tab is
-// spaces, "\r" is "\n"), and only a change by the user may change the value.
+// the value as it is: only a change by the user may change the value (the JSON text of a value
+// that is not a string can differ from the value, for example in the order of its keys).
 func (v secretView) stage() secretView {
 	e := *v.ed
 	text := e.text()
@@ -356,15 +367,16 @@ type writeMsg struct {
 type recheckMsg struct{}
 
 // saved gives the view with the result of the save. On success the staged data is the data of
-// the new version, edit mode ends and all values hide. No read follows: the server has what was
-// sent. On an error the staged changes and edit mode stay.
+// the new version, edit mode ends and all values hide, and an open question closes: there are no
+// changes to ask about. No read follows: the server has what was sent. On an error the staged
+// changes and edit mode stay.
 func (v secretView) saved(version int, err error) secretView {
 	v.saving = false
 	if err != nil {
 		v.saveErr = saveError(err, v.s.Version)
 		return v
 	}
-	v.s.Data, v.s.Version, v.saveErr = v.staged, version, ""
+	v.s.Data, v.s.Version, v.saveErr, v.ask = v.staged, version, "", askNone
 	v.note = "saved version " + strconv.Itoa(version)
 	return v.stopEdit().hideAll()
 }

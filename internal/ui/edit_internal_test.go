@@ -2,9 +2,11 @@ package ui
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/audunru/lazybao/internal/bao"
 )
@@ -71,9 +73,9 @@ func TestEditPasteEscapeStaged(t *testing.T) {
 }
 
 // TestEditUnchangedKeepsValue checks that an editor closed without a change keeps the value that
-// was read, also when the editor cleaned its text.
+// was read.
 func TestEditUnchangedKeepsValue(t *testing.T) {
-	v := viewOf(map[string]any{"k": "a\r\nb\tc", "n": json.Number("3.50")}).startEdit()
+	v := viewOf(map[string]any{"k": "a\nb c", "n": json.Number("3.50")}).startEdit()
 	v = send(t, v, press("enter"), ctrl('d'), press("j"), press("enter"), ctrl('d'))
 	if keys := v.stagedKeys(); len(keys) != 0 {
 		t.Errorf("staged keys %q; want none", keys)
@@ -111,5 +113,74 @@ func TestLateSaveCheckOnLoginIgnored(t *testing.T) {
 	got, cmd := m.Update(lookupMsg{info: bao.TokenInfo{NoExpiry: true}, recheck: true, save: true})
 	if got.(model).state != login || cmd != nil {
 		t.Error("a late token check of a save left the login screen")
+	}
+}
+
+// TestEditRefusesControlCharacters checks that a string with a control character other than "\n"
+// opens no editor: the editor would change it.
+func TestEditRefusesControlCharacters(t *testing.T) {
+	for _, val := range []string{"a\r\nb", "a\tb", "a\rb", "a\x1bb"} {
+		v := viewOf(map[string]any{"k": val}).startEdit()
+		v = send(t, v, press("enter"))
+		if v.editorOpen() {
+			t.Errorf("value %q: the editor opened", val)
+		}
+		if want := "cannot edit k: the editor would change its tabs or line breaks"; v.note != want {
+			t.Errorf("value %q: note %q; want %q", val, v.note, want)
+		}
+		if keys := v.stagedKeys(); len(keys) != 0 {
+			t.Errorf("value %q: staged keys %q; want none", val, keys)
+		}
+	}
+	v := viewOf(map[string]any{"k": "a\nb"}).startEdit()
+	v = send(t, v, press("enter"))
+	if !v.editorOpen() || !v.ed.multi {
+		t.Error("a value with a new line did not open a text area")
+	}
+	v = viewOf(map[string]any{"k": []any{"a\tb"}}).startEdit()
+	v = send(t, v, press("enter"))
+	if !v.editorOpen() {
+		t.Error("a list with a tab in a string did not open the editor")
+	}
+}
+
+// TestEditLongValueAddsLine checks that the text area has no line limit below the value.
+func TestEditLongValueAddsLine(t *testing.T) {
+	lines := make([]string, 120)
+	for i := range lines {
+		lines[i] = "line"
+	}
+	v := viewOf(map[string]any{"k": strings.Join(lines, "\n")}).startEdit()
+	v = send(t, v, press("enter")).sized(60, 20)
+	if !v.editorOpen() || !v.ed.multi {
+		t.Fatal("the 120-line value did not open a text area")
+	}
+	v = send(t, v, press("enter"))
+	if n := v.ed.area.LineCount(); n != 121 {
+		t.Errorf("%d lines after enter; want 121", n)
+	}
+	for _, l := range v.editorLines(60) {
+		if w := lipgloss.Width(l); w > 60 {
+			t.Errorf("an editor line is %d cells; want at most 60", w)
+		}
+	}
+}
+
+// TestSaveReadOnly checks that save writes nothing with --read-only.
+func TestSaveReadOnly(t *testing.T) {
+	v := viewOf(map[string]any{"k": "old"}).startEdit()
+	v.staged["k"] = "new"
+	b, cmd := browse{readOnly: true, sec: v}.save()
+	if cmd != nil || b.sec.saving || b.saves != 0 {
+		t.Error("save started a write with --read-only")
+	}
+}
+
+// TestReloginClearsQuestion checks that a new login closes an open question.
+func TestReloginClearsQuestion(t *testing.T) {
+	b := browse{tree: newTree([]string{"secret"}), focus: keysFocus, sec: viewOf(map[string]any{"k": "v"})}
+	b.sec.ask = askQuit
+	if b, _ = b.relogin(2); b.sec.ask != askNone {
+		t.Error("relogin kept the open question")
 	}
 }

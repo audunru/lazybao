@@ -113,6 +113,9 @@ hidden until you show them. Nothing is written before you press `s` and then `y`
 | `q`, `ctrl+c` | quit. With staged changes, it asks "Quit and discard the staged changes? y/N" |
 | `?` | show or hide all keys |
 
+In a question, `y` is yes and every other key is no. In the quit question, a second `ctrl+c` also
+quits.
+
 A changed key has a `~` before its name. There is no show key for one value in edit mode: the
 editor shows the value in clear text.
 
@@ -131,11 +134,11 @@ the text must be valid JSON when you stage it. A string stays a string: the text
 In an editor, all keys are typed, also `q` and `?`. Use `ctrl+c` to quit. You can paste text.
 Shown values do not hide while an editor is open.
 
-`s` asks "Save version N+1?" and lists the keys that changed. It shows only the key names, never a value. `y` writes. Every
-other key cancels and writes nothing. One save writes one new version of the whole secret, as the
-OpenBao web UI does. lazybao sends the version that you read as `cas`, so OpenBao refuses the write
-when somebody else wrote a newer version. lazybao never merges changes. After a save, edit mode
-ends and the values are hidden.
+`s` asks "Save version N+1?" and lists the keys that changed. It shows only the key names, never
+a value. `y` writes. Every other key cancels and writes nothing. One save writes one new version of
+the whole secret, as the OpenBao web UI does. lazybao sends the version that you read as `cas`, so
+OpenBao refuses the write when somebody else wrote a newer version. lazybao never merges changes.
+After a save, edit mode ends and the values are hidden.
 
 When the write is refused because the secret changed, lazybao says so and keeps your staged
 changes. Copy what you need, then press `esc` and `y` to discard the changes and read the new
@@ -148,8 +151,8 @@ token cannot read the secret, the staged changes are lost, and lazybao names the
 
 `--read-only` blocks all writes. `e` then shows a note and does not start edit mode.
 
-Known limitation: the editor removes control characters. When you change a value, `\r` becomes a
-line break and a tab becomes spaces in the whole value.
+Known limitation: you cannot edit a string value with a tab, a carriage return or another control
+character in this version. The editor would change it. lazybao shows a note and opens no editor.
 
 ## License
 

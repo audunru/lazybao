@@ -252,14 +252,16 @@ func TestEditPasteEscape(t *testing.T) {
 	}
 }
 
-func TestEditAreaCRLFAndTab(t *testing.T) {
-	tm, f := openTypesEdit(t, bao.Secret{Version: 1, Data: map[string]any{"k": "a\r\nb\tc"}}, "k")
-	f.waitFor(t, "ctrl+d stage")
-	if w := maxLineWidth(f.current()); w > 80 {
-		t.Errorf("a line of the frame is %d cells; want at most 80", w)
+func TestEditRefusesCRLF(t *testing.T) {
+	tm, f := openTypes(t, bao.Secret{Version: 1, Data: map[string]any{"k": "a\r\nb\tc"}})
+	f.waitFor(t, "version 1")
+	tm.Send(keyE)
+	f.waitFor(t, "· edit")
+	tm.Send(enter)
+	f.waitFor(t, "cannot edit k: the editor would change its tabs or line breaks")
+	if strings.Contains(f.current(), "edit k\n") || strings.Contains(f.current(), "ctrl+d stage") {
+		t.Error("the editor opened")
 	}
-	tm.Send(keyCtrlD)
-	f.waitGone(t, "edit k")
 	f.waitFor(t, "· edit · 0 staged")
 	finish(t, tm, keyQ)
 }
@@ -558,6 +560,26 @@ func TestSaveWritesOnce(t *testing.T) {
 	if w.Data["str"] != "VAL-NEW-1" {
 		t.Error("the write does not have the staged value of str")
 	}
+}
+
+func TestSaveClosesQuitQuestion(t *testing.T) {
+	release := make(chan struct{})
+	_, tm, f := openSave(t, map[string]any{"k": "VAL-1"}, "k", func(_ context.Context, _, _ string, _ map[string]any, cas int) (int, error) {
+		<-release
+		return cas + 1, nil
+	})
+	tm.Send(keyS)
+	f.waitFor(t, "Save version 2?")
+	tm.Send(keyY)
+	f.waitFor(t, "saving…")
+	tm.Send(ctrlC)
+	f.waitFor(t, askQuitText)
+	close(release)
+	f.waitFor(t, "saved version 2")
+	if strings.Contains(f.current(), askQuitText) {
+		t.Error("the quit question stayed after the save")
+	}
+	finish(t, tm, keyQ)
 }
 
 func TestSaveConflict(t *testing.T) {
