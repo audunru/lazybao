@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 
@@ -515,6 +516,9 @@ func (b browse) view(width, height int) string {
 	if f := b.filter.Value(); f != "" {
 		title += " /" + clean(f)
 	}
+	if i, n := position(rows, b.cursor); n > 0 {
+		title += " " + strconv.Itoa(i) + "/" + strconv.Itoa(n)
+	}
 	r := path
 	if path != "" && detail != "" {
 		r += "\n\n"
@@ -587,6 +591,21 @@ func rowLine(r row, cursor bool, f focus) string {
 		}
 	}
 	return cur + indent + marker + clean(r.n.label())
+}
+
+// position gives the number of the cursor's node among the node rows, from 1, and the number of
+// node rows. A message row counts as its node, the row above it.
+func position(rows []row, cursor int) (i, n int) {
+	for j, r := range rows {
+		if r.n == nil {
+			continue
+		}
+		n++
+		if j <= cursor {
+			i = n
+		}
+	}
+	return max(i, 1), n
 }
 
 // selected gives the full path of the row at i and the message to show with it. A message row

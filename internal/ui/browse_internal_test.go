@@ -1,0 +1,19 @@
+package ui
+
+import "testing"
+
+func TestPositionCountsNodes(t *testing.T) {
+	a, b := &node{}, &node{}
+	rows := []row{{n: a}, {text: "no secrets"}, {n: b}}
+	for _, tt := range []struct{ cursor, i, n int }{{0, 1, 2}, {1, 1, 2}, {2, 2, 2}} {
+		if i, n := position(rows, tt.cursor); i != tt.i || n != tt.n {
+			t.Errorf("cursor %d: %d/%d; want %d/%d", tt.cursor, i, n, tt.i, tt.n)
+		}
+	}
+	if _, n := position([]row{{text: "loading…"}}, 0); n != 0 {
+		t.Errorf("only a message row: n = %d; want 0", n)
+	}
+	if _, n := position(nil, 0); n != 0 {
+		t.Errorf("no rows: n = %d; want 0", n)
+	}
+}

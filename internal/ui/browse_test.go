@@ -690,3 +690,28 @@ func TestHelpNarrow(t *testing.T) {
 	}
 	done()
 }
+
+func TestTitlePosition(t *testing.T) {
+	tm, f := start(t, manyClient(39))
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "item1")
+	tm.Send(keyJ)
+	tm.Send(keyJ)
+	f.waitFor(t, "┌ secrets 3/40 ")
+	finish(t, tm, keyQ)
+}
+
+func TestTitlePositionFilter(t *testing.T) {
+	tm, f := start(t, manyClient(39))
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "item1")
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
+	typeText(tm, "item3")
+	// secret/ and the 11 matches: item3 and item30 to item39.
+	f.waitFor(t, "/12 ")
+	f.waitFor(t, "┌ secrets /item3 ")
+	tm.Send(keyEsc)
+	finish(t, tm, keyQ)
+}
