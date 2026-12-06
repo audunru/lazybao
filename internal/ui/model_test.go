@@ -2,7 +2,9 @@ package ui_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -18,7 +20,7 @@ const (
 	addr     = "http://bao.test:8200"
 	token    = "tok-SECRET-1"
 	denied   = "The token is not valid, has expired, or has no permission to look itself up."
-	statusCI = "token: ci-deploy · policies: default, app-read · expires in 23h 14m"
+	statusCI = "token: ci-deploy · expires in 23h 14m · policies: default, app-read"
 )
 
 var (
@@ -242,4 +244,21 @@ func TestRecheckNetworkErrorStaysLoggedIn(t *testing.T) {
 	if f.anyContains("Token:") {
 		t.Error("a network error during the check sent the user to the login screen")
 	}
+}
+
+func TestStatusLineNarrow(t *testing.T) {
+	c := browseClient([]string{"secret"}, nil)
+	info := bao.TokenInfo{DisplayName: "token", NoExpiry: true}
+	for i := range 12 {
+		info.Policies = append(info.Policies, fmt.Sprintf("policy-%d", i+1))
+	}
+	c.lookup = okLookup(info)
+	tm, f := start(t, c)
+	tm.Send(tea.WindowSizeMsg{Width: 40, Height: 10})
+	f.waitUntil(t, "with a status line of 40 cells", func(frame string) bool {
+		status, _, _ := strings.Cut(frame, "\n")
+		return strings.HasPrefix(status, "lazybao   token: token · never expires") &&
+			strings.HasSuffix(status, "…") && maxLineWidth(frame) <= 40
+	})
+	finish(t, tm, keyQ)
 }

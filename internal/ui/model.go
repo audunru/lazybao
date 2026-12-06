@@ -230,19 +230,18 @@ func (m model) helpMax() int {
 
 func (m model) View() tea.View {
 	var b strings.Builder
-	b.WriteString("lazybao   ")
 	switch m.state {
 	case connecting:
-		b.WriteString(m.client.Address() + "\n\nConnecting to " + m.client.Address() + "…\n\n" + m.helpText(1) + "\n")
+		b.WriteString("lazybao   " + m.client.Address() + "\n\nConnecting to " + m.client.Address() + "…\n\n" + m.helpText(1) + "\n")
 	case login:
-		b.WriteString(m.client.Address() + "\n\nToken: " + m.input.View() + "\n\n")
+		b.WriteString("lazybao   " + m.client.Address() + "\n\nToken: " + m.input.View() + "\n\n")
 		if m.errMsg != "" {
 			b.WriteString("✗ " + m.errMsg + "\n\n")
 		}
 		b.WriteString(m.helpText(1) + "\n")
 	case ready:
 		size := m.browseSize()
-		b.WriteString(statusLine(m.info, m.expiresAt, time.Now()) + "\n" + m.browse.view(size.Width, size.Height) +
+		b.WriteString(cut("lazybao   "+statusLine(m.info, m.expiresAt, time.Now()), m.width) + "\n" + m.browse.view(size.Width, size.Height) +
 			"\n" + m.helpText(m.helpMax()))
 	}
 	return tea.NewView(b.String())
@@ -284,12 +283,13 @@ func (m model) helpText(maxLines int) string {
 }
 
 // statusLine returns the facts about the token at now. It never holds the token. The text from the
-// server is cleaned of control characters.
+// server is cleaned of control characters. The expiry comes before the policies: a long list of
+// policies is cut, and the expiry stays.
 func statusLine(info bao.TokenInfo, expiresAt, now time.Time) string {
 	policies := make([]string, len(info.Policies))
 	for i, p := range info.Policies {
 		policies[i] = clean(p)
 	}
-	return "token: " + clean(info.DisplayName) + " · policies: " + strings.Join(policies, ", ") +
-		" · " + expiry(expiresAt, now)
+	return "token: " + clean(info.DisplayName) + " · " + expiry(expiresAt, now) + " · policies: " +
+		strings.Join(policies, ", ")
 }
