@@ -18,12 +18,14 @@ type fakeClient struct {
 	lookup func(ctx context.Context, token string) (bao.TokenInfo, error)
 	mounts func(ctx context.Context) ([]string, error)
 	list   func(ctx context.Context, mount, path string) ([]string, error)
+	read   func(ctx context.Context, mount, path string) (bao.Secret, error)
 
 	mu      sync.Mutex
 	token   string
 	calls   []string // the token of each LookupSelf call
 	nMounts int      // the number of ListMounts calls
 	listed  []string // mount + "/" + path of each List call
+	reads   []string // mount + "/" + path of each Read call
 }
 
 func (f *fakeClient) Address() string { return f.addr }
@@ -68,6 +70,16 @@ func (f *fakeClient) List(ctx context.Context, mount, path string) ([]string, er
 	return f.list(ctx, mount, path)
 }
 
+func (f *fakeClient) Read(ctx context.Context, mount, path string) (bao.Secret, error) {
+	f.mu.Lock()
+	f.reads = append(f.reads, mount+"/"+path)
+	f.mu.Unlock()
+	if f.read == nil {
+		return bao.Secret{}, nil
+	}
+	return f.read(ctx, mount, path)
+}
+
 func (f *fakeClient) mountCalls() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -78,6 +90,13 @@ func (f *fakeClient) listCalls() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.listed...)
+}
+
+//nolint:unused // used by the secret view tests in a later task
+func (f *fakeClient) readCalls() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.reads...)
 }
 
 func (f *fakeClient) lookups() []string {
