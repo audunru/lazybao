@@ -1,6 +1,10 @@
 package ui
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/audunru/lazybao/internal/bao"
+)
 
 func TestPositionCountsNodes(t *testing.T) {
 	a, b := &node{}, &node{}
@@ -30,5 +34,29 @@ func TestReloginUnloadsLoading(t *testing.T) {
 	}
 	if b.gen != 2 {
 		t.Errorf("gen %d; want 2", b.gen)
+	}
+}
+
+func TestCheckRead404KeepsTypedPath(t *testing.T) {
+	tr := newTree([]string{"secret"})
+	tr.ensure("secret", "nope")
+	b := browse{tree: tr, focus: keysFocus, sec: newSecretView("secret", "nope")}
+	b, _ = b.update(readMsg{check: true, err: &bao.Error{Kind: bao.Other, Op: "read the secret", Status: 404}})
+	if b.tree.find("secret", "nope") == nil {
+		t.Error("the check read removed the typed path")
+	}
+}
+
+func TestDropTypedKeepsFolderListedBeforeRelogin(t *testing.T) {
+	tr := newTree([]string{"secret"})
+	team := tr.ensure("secret", "team/")
+	b := browse{tree: tr}
+	team.state = loading
+	_ = b.list(team) // the LIST of team/ runs
+	b, _ = b.relogin(2)
+	typo := b.tree.ensure("secret", "team/typo")
+	b.tree.dropTyped(typo)
+	if b.tree.find("secret", "team/") == nil {
+		t.Error("team/ is gone; the user opened it, so it can exist")
 	}
 }

@@ -2,6 +2,8 @@ package ui_test
 
 import (
 	"context"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -163,6 +165,18 @@ func (r recorder) View() tea.View {
 	r.rec.last = v.Content
 	r.rec.mu.Unlock()
 	return v
+}
+
+// sgr matches the SGR escape codes (colors and attributes) in a frame.
+var sgr = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+// plain is frame without its SGR escape codes.
+func plain(frame string) string { return sgr.ReplaceAllString(frame, "") }
+
+// waitForPlain waits until the last frame, without its SGR escape codes, contains s.
+func (f *frames) waitForPlain(t *testing.T, s string) {
+	t.Helper()
+	f.waitUntil(t, "with "+strconv.Quote(s), func(frame string) bool { return strings.Contains(plain(frame), s) })
 }
 
 // waitFor waits until the last frame contains s.

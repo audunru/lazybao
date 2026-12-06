@@ -8,6 +8,7 @@ var (
 	keyDown      = key.NewBinding(key.WithKeys("j", "down"))
 	keyUp        = key.NewBinding(key.WithKeys("k", "up"))
 	keyEnter     = key.NewBinding(key.WithKeys("enter"))
+	keyTab       = key.NewBinding(key.WithKeys("tab"))
 	keyOpen      = key.NewBinding(key.WithKeys("enter", "l", "right"))
 	keyClose     = key.NewBinding(key.WithKeys("h", "left"))
 	keyBack      = key.NewBinding(key.WithKeys("h", "left", "esc"))
@@ -59,7 +60,7 @@ var (
 		withHelp(keyEraseAll, "ctrl+u", "erase"), withHelp(keyCtrlC, "ctrl+c", "quit"),
 	}
 	goToHelp = []key.Binding{
-		withHelp(keyEnter, "enter", "ok"), withHelp(keyEsc, "esc", "cancel"),
+		withHelp(keyEnter, "enter", "ok"), withHelp(keyTab, "tab", "use folder"), withHelp(keyEsc, "esc", "cancel"),
 		withHelp(keyEraseAll, "ctrl+u", "erase"), withHelp(keyCtrlC, "ctrl+c", "quit"),
 	}
 	secretShortHelp = []key.Binding{

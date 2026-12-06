@@ -46,7 +46,9 @@ type browse struct {
 	// true while the input has focus.
 	filter    textinput.Model
 	filtering bool
-	// goTo is the input of g. goErr is the message on its line; typing clears it.
+	// goTo is the input of g. Its placeholder is the folder of the cursor, read at each use: a LIST
+	// can change the tree while the input is open. goErr is the message on its line; typing clears
+	// it.
 	goTo  textinput.Model
 	going bool
 	goErr string
@@ -82,6 +84,9 @@ func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int, clk clo
 	g.KeyMap.Paste.SetEnabled(false)
 	st := g.Styles()
 	st.Focused.Prompt, st.Blurred.Prompt = lipgloss.NewStyle(), lipgloss.NewStyle()
+	// The placeholder (the folder of the cursor) is faint, so that it does not look like typed text.
+	// Faint is no color: it shows on light and dark terminals.
+	st.Focused.Placeholder = lipgloss.NewStyle().Faint(true)
 	g.SetStyles(st)
 	b := browse{
 		client: c, ctx: ctx, gen: gen, tree: newTree(opts.Mounts), visible: 1, filter: in, goTo: g,
@@ -182,6 +187,12 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 			}
 			b.sec = b.sec.checked(msg.s, msg.err).scroll(b.secretSize())
 			return b, nil
+		}
+		// A path from g with no secret is no row of the tree. The secret panel keeps its text.
+		var be *bao.Error
+		if errors.As(msg.err, &be) && be.Status == 404 {
+			n := b.tree.find(b.sec.mount, b.sec.path)
+			b.keep(func() { b.tree.dropTyped(n) })
 		}
 		b.sec = b.sec.loaded(msg.s, msg.err).scroll(b.secretSize())
 	case writeMsg:
@@ -310,8 +321,7 @@ func (b browse) key(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 		return b, b.filter.Focus()
 	case key.Matches(msg, keyGoTo):
 		b.going, b.goErr = true, ""
-		b.goTo.SetValue(b.folderOfCursor())
-		b.goTo.CursorEnd()
+		b.goTo.SetValue("")
 		b.scroll()
 		return b, b.goTo.Focus()
 	case key.Matches(msg, keyEsc):
@@ -527,11 +537,16 @@ func (b browse) folderOfCursor() string {
 }
 
 // goKey handles a key while the go-to input has focus. Every key goes to the input, except enter
-// (go to the path) and esc (close).
+// (go to the path), tab (put the folder of the placeholder in the input) and esc (close).
 func (b browse) goKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	switch {
 	case key.Matches(msg, keyEnter):
 		return b.goEnter()
+	case key.Matches(msg, keyTab):
+		b.goErr = ""
+		b.goTo.SetValue(b.folderOfCursor())
+		b.goTo.CursorEnd()
+		return b, nil
 	case key.Matches(msg, keyEsc):
 		b.going = false
 		b.goTo.Blur()
@@ -548,11 +563,15 @@ func (b browse) goInput(msg tea.Msg) (browse, tea.Cmd) {
 	return b, cmd
 }
 
-// goEnter goes to the typed path. A folder is added with the folders above it, opened and listed
-// when it is not loaded; the folders above are not listed. A secret is added and selected. An
-// error stays on the input line.
+// goEnter goes to the typed path, or to the placeholder when the input is empty. A folder is added
+// with the folders above it, opened and listed when it is not loaded; the folders above are not
+// listed. A secret is added and selected. An error stays on the input line.
 func (b browse) goEnter() (browse, tea.Cmd) {
-	full := clean(b.goTo.Value())
+	v := b.goTo.Value()
+	if v == "" {
+		v = b.folderOfCursor()
+	}
+	full := clean(v)
 	mount, path, ok := b.tree.splitPath(full)
 	if !ok {
 		b.goErr = "not a valid path"
@@ -588,8 +607,10 @@ func (b browse) goEnter() (browse, tea.Cmd) {
 }
 
 // list starts the LIST of n. The result goes to the node with the same mount and path, also when
-// the user closed it.
+// the user closed it. n is no longer typed: the user opened it, so a 404 read under it does not
+// remove it, also when its LIST fails or a new login drops the result.
 func (b browse) list(n *node) tea.Cmd {
+	n.typed = false
 	c, ctx, gen, mount, path := b.client, b.ctx, b.gen, n.mount, n.path
 	return func() tea.Msg {
 		keys, err := c.List(ctx, mount, path)
@@ -659,7 +680,13 @@ func (b browse) view(width, height int) string {
 		if b.going {
 			in = b.goTo
 		}
-		in.SetWidth(max(leftW-5-lipgloss.Width(in.Prompt), 1))
+		w := max(leftW-5-lipgloss.Width(in.Prompt), 1)
+		in.SetWidth(w)
+		if b.going {
+			// The input cuts a long placeholder at its end. The end of the folder is where enter
+			// goes, so the placeholder is cut at its start.
+			in.Placeholder = cutStart(b.folderOfCursor(), w)
+		}
 		left = append(left, in.View())
 		if b.going && b.goErr != "" {
 			left = append(left, b.goErr)
@@ -716,6 +743,24 @@ func treePanel(title string, lines []string, width, height int) string {
 	body := lipgloss.NewStyle().Border(lipgloss.NormalBorder(), false, true, true).
 		Width(width).Height(height - 1).MaxHeight(height - 1).Render(strings.Join(lines, "\n"))
 	return head + "\n" + body
+}
+
+// cutStart cuts s at its start to width cells. A cut s starts with "…".
+func cutStart(s string, width int) string {
+	if lipgloss.Width(s) <= width {
+		return s
+	}
+	runes := []rune(s)
+	n, i := 0, len(runes)
+	for i > 0 {
+		w := lipgloss.Width(string(runes[i-1]))
+		if n+w > width-1 {
+			break
+		}
+		n += w
+		i--
+	}
+	return "…" + string(runes[i:])
 }
 
 // cut shortens s to width cells; a cut text ends in "…".

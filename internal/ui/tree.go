@@ -38,6 +38,7 @@ type node struct {
 	state    loadState
 	errText  string // shown when state == failed
 	empty    bool   // loaded with no keys from the server
+	typed    bool   // added by g (ensure); no LIST of its parent returned it, and no LIST of it ran
 }
 
 // label is the name that a row shows: a mount shows its name with a trailing "/".
@@ -159,6 +160,7 @@ func (t *tree) merge(n *node, keys []string) {
 	known := make(map[string]bool, len(n.children)+len(keys))
 	for _, c := range n.children {
 		known[c.name] = true
+		c.typed = false
 	}
 	for _, k := range keys {
 		if !known[k] {
@@ -183,6 +185,12 @@ func (t *tree) find(mount, path string) *node {
 
 // ensure gives the node for a path inside a mount. It adds the missing folders (open, not
 // loaded) and the leaf. Known nodes do not change. It gives nil for an unknown mount.
+//
+// The nodes that ensure adds are typed. A successful LIST of the parent removes a typed node or
+// clears its mark. The start of a LIST of a typed folder clears its mark too: the user opened it.
+// A read of a typed secret that gives 404 removes it, and the typed folders above it that it
+// leaves empty (dropTyped). A failed LIST and a Denied read remove nothing: the
+// path can exist, and the token cannot see it.
 func (t *tree) ensure(mount, path string) *node {
 	n := t.mount(mount)
 	if n == nil {
@@ -192,10 +200,21 @@ func (t *tree) ensure(mount, path string) *node {
 		c := n.child(k)
 		if c == nil {
 			c = n.add(k, true)
+			c.typed = true
 		}
 		n = c
 	}
 	return n
+}
+
+// dropTyped removes n when it is typed, and then each typed folder above it that has no children
+// left. The mount stays.
+func (t *tree) dropTyped(n *node) {
+	for n != nil && n.typed && n.parent != nil && len(n.children) == 0 {
+		p := n.parent
+		p.children = slices.DeleteFunc(p.children, func(c *node) bool { return c == n })
+		n = p
+	}
 }
 
 // splitPath splits a full path such as "team/kv/a/" into the longest known mount that matches at

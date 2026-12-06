@@ -365,7 +365,7 @@ func TestHelpLineWhileInputHasFocus(t *testing.T) {
 	tm.Send(keyEsc)
 	f.waitFor(t, "q quit")
 	tm.Send(keyG)
-	f.waitFor(t, "enter ok · esc cancel · ctrl+u erase · ctrl+c quit")
+	f.waitFor(t, "enter ok · tab use folder · esc cancel · ctrl+u erase · ctrl+c quit")
 	f.waitGone(t, "q quit")
 	tm.Send(keyEsc)
 	f.waitFor(t, "q quit")
@@ -403,6 +403,7 @@ func TestFilterNoListCall(t *testing.T) {
 var (
 	keyG     = tea.KeyPressMsg{Code: 'g', Text: "g"}
 	keyCtrlU = tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl}
+	keyTab   = tea.KeyPressMsg{Code: tea.KeyTab}
 )
 
 // goTo opens the go-to input, clears it and types path.
@@ -422,11 +423,120 @@ func deniedExcept(keys map[string][]string) func(context.Context, string, string
 	}
 }
 
-func TestGoToStartsWithFolder(t *testing.T) {
+func TestGoToPlaceholderIsFolder(t *testing.T) {
 	_, tm, f, done := openApp(t)
 	tm.Send(keyJ) // db
+	f.waitFor(t, ">       db")
 	tm.Send(keyG)
+	f.waitForPlain(t, "go to: secret/app/")
+	tm.Send(enter)
+	f.waitFor(t, ">   ▾ app/")
+	done()
+}
+
+func TestGoToTabReplacesText(t *testing.T) {
+	_, tm, f, done := openApp(t)
+	tm.Send(keyG)
+	typeText(tm, "x")
+	f.waitFor(t, "go to: x")
+	tm.Send(keyTab)
 	f.waitFor(t, "go to: secret/app/")
+	if last := f.current(); strings.Contains(last, "go to: x") || strings.Contains(last, "secret/app/x") {
+		t.Errorf("tab did not replace the text:\n%s", last)
+	}
+	tm.Send(keyEsc)
+	done()
+}
+
+func TestGoToFullPathFromMount(t *testing.T) {
+	c, tm, f, done := openApp(t)
+	tm.Send(keyK) // secret/
+	f.waitFor(t, "> ▾ secret/")
+	tm.Send(keyG)
+	typeText(tm, "secret/app/db")
+	tm.Send(enter)
+	f.waitFor(t, ">       db")
+	if last := f.current(); strings.Contains(last, "secret/secret") {
+		t.Errorf("the path has the folder twice:\n%s", last)
+	}
+	done()
+	if got := c.listCalls(); slices.Contains(got, "secret/secret/app/") {
+		t.Errorf("listCalls = %q; want no secret/secret/app/", got)
+	}
+}
+
+func TestGoToPlaceholderNarrowShowsEnd(t *testing.T) {
+	c := browseClient([]string{"secret"}, deniedList)
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	tm.Send(tea.WindowSizeMsg{Width: 60, Height: 15})
+	goTo(tm, "secret/verylongfoldername/another/db")
+	tm.Send(enter)
+	f.waitFor(t, "db")
+	tm.Send(keyG)
+	// The end of the folder is where enter goes: the placeholder is cut at its start.
+	f.waitForPlain(t, "go to: …")
+	f.waitForPlain(t, "another/")
+	tm.Send(keyEsc)
+	finish(t, tm, keyQ)
+}
+
+func TestGoToPlaceholderFollowsList(t *testing.T) {
+	release := make(chan struct{})
+	c := browseClient([]string{"secret"}, func(_ context.Context, _, path string) ([]string, error) {
+		if path == "" {
+			<-release
+			return []string{"app/"}, nil
+		}
+		return nil, nil
+	})
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	goTo(tm, "secret/old/")
+	tm.Send(enter)
+	f.waitFor(t, ">   ▾ old/")
+	tm.Send(keyK)
+	tm.Send(enter) // the LIST of secret/ waits
+	f.waitFor(t, "loading")
+	tm.Send(keyJ) // loading row
+	tm.Send(keyJ) // old/
+	f.waitFor(t, ">   ▾ old/")
+	tm.Send(keyG)
+	f.waitForPlain(t, "go to: secret/old/")
+	close(release) // the LIST removes old/
+	f.waitFor(t, "app/")
+	f.waitUntil(t, "with the placeholder secret/", func(frame string) bool {
+		p := plain(frame)
+		return strings.Contains(p, "go to: secret/") && !strings.Contains(p, "old/")
+	})
+	tm.Send(enter)
+	f.waitFor(t, "> ▾ secret/")
+	finish(t, tm, keyQ)
+	if got := c.listCalls(); !slices.Equal(got, []string{"secret/old/", "secret/"}) {
+		t.Errorf("listCalls = %q; want [secret/old/ secret/]", got)
+	}
+}
+
+func TestFilterHasNoPlaceholder(t *testing.T) {
+	_, tm, f, done := openApp(t)
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
+	f.waitFor(t, "enter keep")
+	if p := plain(f.current()); strings.Contains(p, "/secret/app/") {
+		t.Errorf("the filter shows the folder as placeholder:\n%s", p)
+	}
+	tm.Send(keyEsc)
+	done()
+}
+
+func TestGoToEmptyNoRows(t *testing.T) {
+	_, tm, f, done := openApp(t)
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
+	typeText(tm, "zzz")
+	tm.Send(enter)
+	f.waitFor(t, "no match")
+	tm.Send(keyG)
+	tm.Send(enter)
+	f.waitFor(t, "unknown mount")
 	tm.Send(keyEsc)
 	done()
 }
@@ -619,19 +729,15 @@ func TestCloseUnderFilterMovesToParent(t *testing.T) {
 	finish(t, tm, keyQ)
 }
 
-func TestGoToCursorAtEnd(t *testing.T) {
+func TestGoToTabUsesFolder(t *testing.T) {
 	_, tm, f, done := openApp(t)
-	tm.Send(keyK) // secret/
-	f.waitFor(t, "> ▾ secret/")
-	tm.Send(keyG)
-	f.waitFor(t, "go to: secret/")
-	tm.Send(keyEsc)
-	tm.Send(keyJ) // app/
 	f.waitFor(t, ">   ▾ app/")
 	tm.Send(keyG)
+	tm.Send(keyTab)
 	typeText(tm, "db")
 	f.waitFor(t, "go to: secret/app/db")
-	tm.Send(keyEsc)
+	tm.Send(enter)
+	f.waitFor(t, ">       db")
 	done()
 }
 
@@ -675,6 +781,82 @@ func TestListRemovesRowUnderCursor(t *testing.T) {
 	close(release)
 	f.waitFor(t, "app/")
 	f.waitFor(t, "> ▾ secret/")
+	finish(t, tm, keyQ)
+}
+
+// readError404 is the error of a read of a path with no secret.
+var readError404 = &bao.Error{Kind: bao.Other, Op: "read the secret", Status: 404}
+
+func TestGoTo404RemovesTypedPath(t *testing.T) {
+	c := browseClient([]string{"secret"}, deniedList)
+	c.read = func(context.Context, string, string) (bao.Secret, error) { return bao.Secret{}, readError404 }
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	goTo(tm, "secret/app/nope")
+	tm.Send(enter)
+	f.waitFor(t, ">       nope")
+	tm.Send(enter)
+	f.waitFor(t, "no secret at this path")
+	tm.Send(keyH)
+	f.waitFor(t, "> ▾ secret/")
+	if last := f.current(); strings.Contains(last, "nope") || strings.Contains(last, "app/") {
+		t.Errorf("the typed path is still in the tree:\n%s", last)
+	}
+	finish(t, tm, keyQ)
+}
+
+func TestGoTo404KeepsDeniedFolder(t *testing.T) {
+	c := browseClient([]string{"secret"}, deniedList)
+	c.read = func(context.Context, string, string) (bao.Secret, error) { return bao.Secret{}, readError404 }
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	goTo(tm, "secret/team/")
+	tm.Send(enter)
+	f.waitFor(t, "permission denied")
+	goTo(tm, "secret/team/typo")
+	tm.Send(enter)
+	f.waitFor(t, ">       typo")
+	tm.Send(enter)
+	f.waitFor(t, "no secret at this path")
+	tm.Send(keyH)
+	f.waitFor(t, ">   ▾ team/")
+	if strings.Contains(f.current(), "typo") {
+		t.Errorf("typo is still in the tree:\n%s", f.current())
+	}
+	finish(t, tm, keyQ)
+}
+
+func TestGoToDeniedReadKeepsTypedPath(t *testing.T) {
+	c := browseClient([]string{"secret"}, deniedList)
+	c.read = func(context.Context, string, string) (bao.Secret, error) {
+		return bao.Secret{}, &bao.Error{Kind: bao.Denied, Op: "read the secret", Status: 403}
+	}
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	goTo(tm, "secret/app/nope")
+	tm.Send(enter)
+	f.waitFor(t, ">       nope")
+	tm.Send(enter)
+	f.waitFor(t, "permission denied")
+	tm.Send(keyH)
+	f.waitFor(t, ">       nope")
+	f.waitFor(t, "▾ app/")
+	finish(t, tm, keyQ)
+}
+
+func TestListedSecret404Stays(t *testing.T) {
+	c := browseClient([]string{"secret"}, listing(map[string][]string{"": {"db"}}))
+	c.read = func(context.Context, string, string) (bao.Secret, error) { return bao.Secret{}, readError404 }
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "db")
+	tm.Send(keyJ)
+	f.waitFor(t, ">     db")
+	tm.Send(enter)
+	f.waitFor(t, "no secret at this path")
+	tm.Send(keyH)
+	f.waitFor(t, ">     db")
 	finish(t, tm, keyQ)
 }
 

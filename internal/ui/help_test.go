@@ -64,7 +64,7 @@ func TestQuestionMarkTypedInInputs(t *testing.T) {
 	tm.Send(keyEsc)
 	tm.Send(keyG)
 	tm.Send(keyQuestion)
-	f.waitFor(t, "go to: secret/?") // the filter "?" matched nothing and moved the cursor to secret/
+	f.waitFor(t, "go to: ?")
 	if strings.Contains(f.current(), "? less") {
 		t.Error("? in the go-to field opened the full help")
 	}
