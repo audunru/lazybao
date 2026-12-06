@@ -5,6 +5,7 @@ package bao_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"slices"
 	"testing"
@@ -127,4 +128,49 @@ func TestListNarrow(t *testing.T) {
 		integration.LogErr(t, err)
 		wantKind(t, err, bao.Denied)
 	}
+}
+
+func TestReadTypes(t *testing.T) {
+	c := connect(t, seed.RootToken)
+	path := seed.Prefix + "/app/types"
+	s, err := c.Read(context.Background(), "secret", path)
+	integration.LogErr(t, err)
+	if err != nil {
+		t.Fatal("Read failed")
+	}
+	if s.Version != 1 {
+		t.Errorf("Version = %d; want 1", s.Version)
+	}
+	for _, sec := range seed.Secrets() {
+		if sec.Path != path {
+			continue
+		}
+		for k := range sec.Versions[0] {
+			if _, ok := s.Data[k]; !ok {
+				t.Errorf("Data has no key %q", k)
+			}
+		}
+	}
+	if fmt.Sprint(s.Data["number"]) != "314159.265358" {
+		t.Error(`Data["number"] does not read as 314159.265358`)
+	}
+}
+
+func TestReadNarrow(t *testing.T) {
+	c := connect(t, seed.NarrowToken)
+	s, err := c.Read(context.Background(), "secret", seed.Prefix+"/app/db")
+	integration.LogErr(t, err)
+	if err != nil {
+		t.Fatal("Read failed")
+	}
+	if s.Version != 1 || len(s.Data) != 2 {
+		t.Errorf("Version = %d, keys = %d; want 1 and 2", s.Version, len(s.Data))
+	}
+}
+
+func TestReadNarrowDenied(t *testing.T) {
+	c := connect(t, seed.NarrowToken)
+	_, err := c.Read(context.Background(), "secret", seed.Prefix+"/other/config")
+	integration.LogErr(t, err)
+	wantKind(t, err, bao.Denied)
 }
