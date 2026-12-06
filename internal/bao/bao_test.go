@@ -235,3 +235,96 @@ func TestErrorText(t *testing.T) {
 		}
 	}
 }
+
+// listClient starts a test server that answers every path with h, and returns a client for it.
+func listClient(t *testing.T, h http.HandlerFunc) (*client, *[]string) {
+	t.Helper()
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		h(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	c, err := newWithRetries(Config{Address: srv.URL, Token: tok}, 0)
+	if err != nil {
+		t.Fatalf("newWithRetries: %v", err)
+	}
+	return c, &paths
+}
+
+func TestListMountsKeepsKVv2(t *testing.T) {
+	c, _ := listClient(t, reply(200, "application/json", `{"data":{"secret":{`+
+		`"secret/":{"type":"kv","options":{"version":"2"}},`+
+		`"old/":{"type":"kv","options":{"version":"1"}},`+
+		`"team/kv/":{"type":"kv","options":{"version":"2"}},`+
+		`"cubbyhole/":{"type":"cubbyhole","options":null}}}}`))
+	got, err := c.ListMounts(context.Background())
+	if err != nil {
+		t.Fatalf("ListMounts: %v", err)
+	}
+	if !slices.Equal(got, []string{"secret", "team/kv"}) {
+		t.Errorf("mounts = %v", got)
+	}
+}
+
+func TestListMountsDenied(t *testing.T) {
+	c, _ := listClient(t, reply(403, "application/json", `{"errors":["`+marker+`"]}`))
+	_, err := c.ListMounts(context.Background())
+	wantKind(t, err, Denied, 403)
+	if strings.Contains(err.Error(), marker) {
+		t.Errorf("error text holds the body: %v", err)
+	}
+}
+
+func TestListMountsBadShape(t *testing.T) {
+	c, _ := listClient(t, reply(200, "application/json", `{"data":{"secret":"x"}}`))
+	_, err := c.ListMounts(context.Background())
+	wantKind(t, err, Other, 0)
+}
+
+func TestListKeys(t *testing.T) {
+	c, paths := listClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("list") != "true" {
+			t.Errorf("query = %q; want list=true", r.URL.RawQuery)
+		}
+		reply(200, "application/json", `{"data":{"keys":["c/","d"]}}`)(w, r)
+	})
+	got, err := c.List(context.Background(), "secret", "a/b/")
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if !slices.Equal(got, []string{"c/", "d"}) {
+		t.Errorf("keys = %v", got)
+	}
+	// The client drops the trailing slash of a LIST path; the server accepts both.
+	if p := *paths; len(p) != 1 || (p[0] != "/v1/secret/metadata/a/b/" && p[0] != "/v1/secret/metadata/a/b") {
+		t.Errorf("paths = %v", p)
+	}
+}
+
+func TestListRootPath(t *testing.T) {
+	c, paths := listClient(t, reply(200, "application/json", `{"data":{"keys":["a"]}}`))
+	if _, err := c.List(context.Background(), "secret", ""); err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if p := *paths; len(p) != 1 || (p[0] != "/v1/secret/metadata/" && p[0] != "/v1/secret/metadata") {
+		t.Errorf("paths = %v", p)
+	}
+}
+
+func TestList404IsEmpty(t *testing.T) {
+	c, _ := listClient(t, reply(404, "application/json", `{"errors":[]}`))
+	got, err := c.List(context.Background(), "secret", "x/")
+	if err != nil || got != nil {
+		t.Errorf("List = %v, %v; want nil, nil", got, err)
+	}
+}
+
+func TestListDenied(t *testing.T) {
+	c, _ := listClient(t, reply(403, "application/json", `{"errors":["`+marker+`"]}`))
+	_, err := c.List(context.Background(), "secret", "x/")
+	wantKind(t, err, Denied, 403)
+	if strings.Contains(err.Error(), marker) {
+		t.Errorf("error text holds the body: %v", err)
+	}
+}

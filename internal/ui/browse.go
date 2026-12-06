@@ -1,0 +1,520 @@
+package ui
+
+import (
+	"context"
+	"strings"
+
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"github.com/audunru/lazybao/internal/bao"
+)
+
+// mountsMsg is the result of ListMounts. gen is the login that asked for it.
+type mountsMsg struct {
+	gen    int
+	mounts []string
+	err    error
+}
+
+// listMsg is the result of List for a mount or a folder. gen is the login that asked for it.
+type listMsg struct {
+	gen         int
+	mount, path string
+	keys        []string
+	err         error
+}
+
+// browse is the screen of the ready state: the tree of mounts and paths on the left, the selected
+// path on the right.
+type browse struct {
+	client bao.Client
+	ctx    context.Context
+	gen    int
+	tree   *tree
+	// note is shown when the tree has no mounts: "loading…", or why there are none.
+	note    string
+	cursor  int // index in the visible rows
+	offset  int // the first visible row in the left panel
+	visible int // the number of rows that the left panel shows
+	// filter is the text of the filter input. It stays after enter; esc clears it. filtering is
+	// true while the input has focus.
+	filter    textinput.Model
+	filtering bool
+	// goTo is the input of g. goErr is the message on its line; typing clears it.
+	goTo  textinput.Model
+	going bool
+	goErr string
+}
+
+// newBrowse makes the browse screen for login gen. With opts.Mounts it makes no request; else the
+// command lists the mounts.
+func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int) (browse, tea.Cmd) {
+	in := textinput.New()
+	in.Prompt = "/"
+	// As in the token field: no ctrl+v, which reads the clipboard with an external program.
+	in.KeyMap.Paste.SetEnabled(false)
+	g := textinput.New()
+	g.Prompt = "go to: "
+	g.KeyMap.Paste.SetEnabled(false)
+	st := g.Styles()
+	st.Focused.Prompt, st.Blurred.Prompt = lipgloss.NewStyle(), lipgloss.NewStyle()
+	g.SetStyles(st)
+	b := browse{client: c, ctx: ctx, gen: gen, tree: newTree(opts.Mounts), visible: 1, filter: in, goTo: g}
+	if len(opts.Mounts) > 0 {
+		return b, nil
+	}
+	b.note = "loading…"
+	return b, func() tea.Msg {
+		mounts, err := c.ListMounts(ctx)
+		return mountsMsg{gen: gen, mounts: mounts, err: err}
+	}
+}
+
+// inputActive reports whether an input has focus, so that q is typed and does not quit.
+func (b browse) inputActive() bool { return b.filtering || b.going }
+
+// rows gives the visible rows, with the filter applied.
+func (b browse) rows() []row { return b.tree.rows(b.filter.Value()) }
+
+// inputLines is the number of lines of the left panel that an input takes: the input line, and
+// the message under the go-to input.
+func (b browse) inputLines() int {
+	switch {
+	case b.going && b.goErr != "":
+		return 2
+	case b.inputActive():
+		return 1
+	}
+	return 0
+}
+
+// window is the number of tree rows that fit in the left panel under the input.
+func (b browse) window() int {
+	return max(b.visible-b.inputLines(), 1)
+}
+
+func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		// The size of the browse area; the borders of the panels take 2 lines.
+		b.visible = max(msg.Height-2, 1)
+		b.scroll()
+	case mountsMsg:
+		if msg.gen != b.gen {
+			return b, nil
+		}
+		if msg.err != nil || len(msg.mounts) == 0 {
+			b.note = mountsError(msg.err)
+			return b, nil
+		}
+		b.tree, b.note = newTree(msg.mounts), ""
+	case listMsg:
+		if msg.gen != b.gen {
+			return b, nil
+		}
+		n := b.tree.find(msg.mount, msg.path)
+		if n == nil {
+			return b, nil
+		}
+		b.keep(func() {
+			if msg.err != nil {
+				// A new error keeps the children that are known.
+				n.state, n.errText = failed, listError(msg.err)
+				return
+			}
+			b.tree.merge(n, msg.keys)
+		})
+	case tea.PasteMsg:
+		if b.going {
+			return b.goInput(msg)
+		}
+		if b.filtering {
+			return b.filterInput(msg)
+		}
+	case tea.KeyPressMsg:
+		if b.going {
+			return b.goKey(msg)
+		}
+		if b.filtering {
+			return b.filterKey(msg)
+		}
+		return b.key(msg.String())
+	}
+	return b, nil
+}
+
+// filterKey handles a key while the filter input has focus. Every key goes to the input, except
+// enter (keep the filter) and esc (clear it).
+func (b browse) filterKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
+	switch msg.String() {
+	case "enter":
+		b.filtering = false
+		b.filter.Blur()
+		b.scroll()
+		return b, nil
+	case "esc":
+		b.filtering = false
+		b.filter.Blur()
+		b.keep(b.filter.Reset)
+		return b, nil
+	}
+	return b.filterInput(msg)
+}
+
+// filterInput gives msg to the input. The cursor stays on its node. When the text changes and
+// the node of the cursor does not match the new text, the cursor moves to the first match.
+func (b browse) filterInput(msg tea.Msg) (browse, tea.Cmd) {
+	var cmd tea.Cmd
+	before := b.filter.Value()
+	b.keep(func() { b.filter, cmd = b.filter.Update(msg) })
+	if v := b.filter.Value(); v != before && v != "" && !b.cursorMatches(v) {
+		b.cursor, b.offset = firstMatch(b.rows(), v), 0
+	}
+	b.scroll()
+	return b, cmd
+}
+
+// cursorMatches reports whether the row of the cursor is a node whose own name matches filter.
+func (b browse) cursorMatches(filter string) bool {
+	rows := b.rows()
+	return b.cursor < len(rows) && rows[b.cursor].n != nil &&
+		strings.Contains(strings.ToLower(rows[b.cursor].n.name), strings.ToLower(filter))
+}
+
+// firstMatch is the index of the first row whose own name matches the filter, else 0.
+func firstMatch(rows []row, filter string) int {
+	filter = strings.ToLower(filter)
+	for i, r := range rows {
+		if r.n != nil && strings.Contains(strings.ToLower(r.n.name), filter) {
+			return i
+		}
+	}
+	return 0
+}
+
+func (b browse) key(key string) (browse, tea.Cmd) {
+	switch key {
+	case "/":
+		b.filtering = true
+		return b, b.filter.Focus()
+	case "g":
+		b.going, b.goErr = true, ""
+		b.goTo.SetValue(b.folderOfCursor())
+		b.goTo.CursorEnd()
+		b.scroll()
+		return b, b.goTo.Focus()
+	case "esc":
+		if b.filter.Value() != "" {
+			b.keep(b.filter.Reset)
+		}
+		return b, nil
+	}
+	rows := b.rows()
+	if len(rows) == 0 {
+		return b, nil
+	}
+	r := rows[b.cursor]
+	switch key {
+	case "j", "down":
+		b.cursor = min(b.cursor+1, len(rows)-1)
+	case "k", "up":
+		b.cursor = max(b.cursor-1, 0)
+	case "enter", "l", "right":
+		// An open folder is listed too when it is not loaded (g opened it) or its LIST failed.
+		if r.n == nil || r.n.kind == secretKind {
+			return b, nil
+		}
+		r.n.open = true
+		if r.n.state == notLoaded || r.n.state == failed {
+			r.n.state = loading
+			return b, b.list(r.n)
+		}
+	case "h", "left":
+		if r.n != nil && r.n.kind != secretKind && r.n.open {
+			b.keep(func() { r.n.open = false })
+			return b, nil
+		}
+		// A message row is right under its node; else go to the parent node.
+		parent := rows[max(b.cursor-1, 0)].n
+		if r.n != nil {
+			parent = r.n.parent
+		}
+		if i := index(rows, parent); i >= 0 {
+			b.cursor = i
+		}
+	}
+	b.scroll()
+	return b, nil
+}
+
+// folderOfCursor is the full path of the folder of the cursor row, for the go-to input.
+func (b browse) folderOfCursor() string {
+	rows := b.rows()
+	if b.cursor >= len(rows) {
+		return ""
+	}
+	n := rows[b.cursor].n
+	if n == nil && b.cursor > 0 {
+		n = rows[b.cursor-1].n
+	}
+	if n == nil {
+		return ""
+	}
+	if n.kind == secretKind {
+		n = n.parent
+	}
+	return clean(n.mount + "/" + n.path)
+}
+
+// goKey handles a key while the go-to input has focus. Every key goes to the input, except enter
+// (go to the path) and esc (close).
+func (b browse) goKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
+	switch msg.String() {
+	case "enter":
+		return b.goEnter()
+	case "esc":
+		b.going = false
+		b.goTo.Blur()
+		b.scroll()
+		return b, nil
+	}
+	return b.goInput(msg)
+}
+
+func (b browse) goInput(msg tea.Msg) (browse, tea.Cmd) {
+	var cmd tea.Cmd
+	b.goErr = ""
+	b.goTo, cmd = b.goTo.Update(msg)
+	return b, cmd
+}
+
+// goEnter goes to the typed path. A folder is added with the folders above it, opened and listed
+// when it is not loaded; the folders above are not listed. A secret is added and selected. An
+// error stays on the input line.
+func (b browse) goEnter() (browse, tea.Cmd) {
+	full := clean(b.goTo.Value())
+	mount, path, ok := b.tree.splitPath(full)
+	if !ok {
+		b.goErr = "not a valid path"
+		if b.tree.matchMount(strings.TrimLeft(full, "/")) == "" {
+			b.goErr = "unknown mount"
+		}
+		return b, nil
+	}
+	// A known folder typed without its trailing "/" is the folder, as LIST keys end in "/".
+	if path != "" && !strings.HasSuffix(path, "/") && b.tree.find(mount, path+"/") != nil {
+		path += "/"
+	}
+	b.going = false
+	b.goTo.Blur()
+	b.filter.Reset()
+	n := b.tree.ensure(mount, path)
+	for p := n.parent; p != nil; p = p.parent {
+		p.open = true
+	}
+	var cmd tea.Cmd
+	if n.kind != secretKind {
+		n.open = true
+		if n.state == notLoaded || n.state == failed {
+			n.state = loading
+			cmd = b.list(n)
+		}
+	}
+	if i := index(b.rows(), n); i >= 0 {
+		b.cursor = i
+	}
+	b.scroll()
+	return b, cmd
+}
+
+// list starts the LIST of n. The result goes to the node with the same mount and path, also when
+// the user closed it.
+func (b browse) list(n *node) tea.Cmd {
+	c, ctx, gen, mount, path := b.client, b.ctx, b.gen, n.mount, n.path
+	return func() tea.Msg {
+		keys, err := c.List(ctx, mount, path)
+		return listMsg{gen: gen, mount: mount, path: path, keys: keys, err: err}
+	}
+}
+
+// keep runs change and keeps the cursor on the same row when the rows above it change.
+func (b *browse) keep(change func()) {
+	rows := b.rows()
+	var sel *node
+	msgRow := false
+	if b.cursor < len(rows) {
+		sel, msgRow = rows[b.cursor].n, rows[b.cursor].n == nil
+		if msgRow && b.cursor > 0 {
+			sel = rows[b.cursor-1].n
+		}
+	}
+	change()
+	rows = b.rows()
+	// A node that is not shown now (a filter hides a closed folder) gives its nearest shown parent.
+	for sel != nil && index(rows, sel) < 0 {
+		sel, msgRow = sel.parent, false
+	}
+	if i := index(rows, sel); i >= 0 {
+		if msgRow && i+1 < len(rows) && rows[i+1].n == nil {
+			i++
+		}
+		b.cursor = i
+	}
+	b.scroll()
+}
+
+// scroll keeps the cursor in the rows and in the window of the left panel.
+func (b *browse) scroll() {
+	n := len(b.rows())
+	b.cursor = max(min(b.cursor, n-1), 0)
+	b.offset = min(b.offset, max(n-b.window(), 0))
+	b.offset = max(min(b.offset, b.cursor), b.cursor-b.window()+1, 0)
+}
+
+func index(rows []row, n *node) int {
+	if n == nil {
+		return -1
+	}
+	for i, r := range rows {
+		if r.n == n {
+			return i
+		}
+	}
+	return -1
+}
+
+// view renders the two panels in width × height.
+func (b browse) view(width, height int) string {
+	height = max(height, 3)
+	leftW := max(width/3, 24)
+	rightW := max(width-leftW, 4)
+	inner := height - 2
+	// MaxHeight cuts a right panel with wrapped lines, so that the screen keeps its size.
+	panel := lipgloss.NewStyle().Border(lipgloss.NormalBorder()).Height(height).MaxHeight(height)
+
+	rows := b.rows()
+	var left []string
+	var path, detail string
+	if b.inputActive() {
+		in := b.filter
+		if b.going {
+			in = b.goTo
+		}
+		in.SetWidth(max(leftW-5-lipgloss.Width(in.Prompt), 1))
+		left = append(left, in.View())
+		if b.going && b.goErr != "" {
+			left = append(left, b.goErr)
+		}
+		inner -= b.inputLines()
+	}
+	if len(rows) == 0 {
+		note := b.note
+		if len(b.tree.mounts) > 0 {
+			note = "no match"
+		}
+		left, detail = append(left, "  "+note), note
+	}
+	top := max(min(b.offset, b.cursor), b.cursor-inner+1, 0)
+	for i := top; i < len(rows) && i < top+inner; i++ {
+		left = append(left, rowLine(rows[i], i == b.cursor))
+	}
+	if b.cursor < len(rows) {
+		path, detail = selected(rows, b.cursor)
+	}
+	title := "secrets"
+	if f := b.filter.Value(); f != "" {
+		title += " /" + clean(f)
+	}
+	r := path
+	if path != "" && detail != "" {
+		r += "\n\n"
+	}
+	r += splitLong(detail, rightW-3)
+	return lipgloss.JoinHorizontal(lipgloss.Top,
+		treePanel(title, left, leftW, height), panel.Width(rightW).PaddingLeft(1).Render(r))
+}
+
+// treePanel renders the left panel with title in its top border. Lip Gloss has no border titles,
+// so the top border is drawn here.
+//
+// Each row stays one line, and a row that does not fit is cut and ends in "…". The design shows a
+// long message row past the panel edge; a terminal cannot do that, and wrapped rows would break
+// the scroll model (one row per line). The right panel shows the full message of the selected
+// node.
+func treePanel(title string, lines []string, width, height int) string {
+	inner := width - 2
+	for i, l := range lines {
+		lines[i] = cut(l, inner)
+	}
+	title = cut(" "+title+" ", inner)
+	head := "┌" + title + strings.Repeat("─", inner-lipgloss.Width(title)) + "┐"
+	body := lipgloss.NewStyle().Border(lipgloss.NormalBorder(), false, true, true).
+		Width(width).Height(height - 1).MaxHeight(height - 1).Render(strings.Join(lines, "\n"))
+	return head + "\n" + body
+}
+
+// cut shortens s to width cells; a cut text ends in "…".
+func cut(s string, width int) string {
+	if lipgloss.Width(s) <= width {
+		return s
+	}
+	var b strings.Builder
+	n := 0
+	for _, r := range s {
+		w := lipgloss.Width(string(r))
+		if n+w > width-1 {
+			break
+		}
+		b.WriteRune(r)
+		n += w
+	}
+	return b.String() + "…"
+}
+
+// rowLine is the text of a tree row: the cursor marker, the indent, the open marker and the name.
+func rowLine(r row, cursor bool) string {
+	cur := "  "
+	if cursor {
+		cur = "> "
+	}
+	indent := strings.Repeat("  ", r.depth)
+	if r.n == nil {
+		return cur + indent + "  " + clean(r.text)
+	}
+	marker := "  "
+	if r.n.kind != secretKind {
+		marker = "▸ "
+		if r.n.open {
+			marker = "▾ "
+		}
+	}
+	return cur + indent + marker + clean(r.n.label())
+}
+
+// selected gives the full path of the row at i and the message to show with it. A message row
+// gives the path of its node, which is the row above it.
+func selected(rows []row, i int) (path, detail string) {
+	n := rows[i].n
+	if n == nil {
+		detail = rows[i].text
+		if i == 0 {
+			return "", clean(detail)
+		}
+		n = rows[i-1].n
+	} else if n.state == failed {
+		detail = n.errText
+	}
+	path = n.mount + "/" + n.path
+	return clean(path), clean(detail)
+}
+
+// splitLong puts each " · " part of s on its own line when s is wider than width, so that a hint
+// is not broken in the middle.
+func splitLong(s string, width int) string {
+	if lipgloss.Width(s) <= width {
+		return s
+	}
+	return strings.ReplaceAll(s, " · ", "\n")
+}

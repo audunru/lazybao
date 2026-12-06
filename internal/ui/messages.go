@@ -78,3 +78,43 @@ func clean(s string) string {
 // expiresAt returns when a token with ttl expires. It has no monotonic clock reading: that clock
 // stops while the machine sleeps, and the expiry must use the wall clock.
 func expiresAt(now time.Time, ttl time.Duration) time.Time { return now.Add(ttl).Round(0) }
+
+// listError returns the text that a tree level shows when its LIST fails. It never shows the text
+// of err.
+func listError(err error) string {
+	var be *bao.Error
+	if errors.As(err, &be) && be.Kind == bao.Denied {
+		return "permission denied · press g to open a path"
+	}
+	return kindText(err)
+}
+
+// mountsError returns the text that the tree shows when it has no mounts: err is the error of
+// ListMounts, or nil when no KV v2 mount was found.
+func mountsError(err error) string {
+	const hint = " · start lazybao with --mount <name>"
+	if err == nil {
+		return "no KV v2 mounts found" + hint
+	}
+	return "cannot list the mounts (" + kindText(err) + ")" + hint
+}
+
+// kindText is a short text for the kind of err.
+func kindText(err error) string {
+	var be *bao.Error
+	if !errors.As(err, &be) {
+		return "the request failed"
+	}
+	switch be.Kind {
+	case bao.Denied:
+		return "permission denied"
+	case bao.Unreachable:
+		return "OpenBao is not reachable"
+	case bao.Sealed:
+		return "OpenBao is sealed"
+	}
+	if be.Status == 0 {
+		return "the request failed"
+	}
+	return fmt.Sprintf("the request failed (status %d)", be.Status)
+}

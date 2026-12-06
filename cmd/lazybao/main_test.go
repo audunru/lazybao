@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -157,7 +158,7 @@ func TestExitCodeAfterCrash(t *testing.T) {
 
 func TestExitCodeAfterRunError(t *testing.T) {
 	var errOut bytes.Buffer
-	if code := exitCode(ui.New(testClient(t)), errors.New("SECRET-VALUE-123"), &errOut); code != 1 {
+	if code := exitCode(ui.New(testClient(t), ui.Options{}), errors.New("SECRET-VALUE-123"), &errOut); code != 1 {
 		t.Fatalf("exit code = %d, want 1", code)
 	}
 	if errOut.String() != "lazybao: the terminal UI failed\n" {
@@ -167,7 +168,7 @@ func TestExitCodeAfterRunError(t *testing.T) {
 
 func TestExitCodeAfterQuit(t *testing.T) {
 	var errOut bytes.Buffer
-	if code := exitCode(ui.Safe(ui.New(testClient(t))), nil, &errOut); code != 0 || errOut.Len() != 0 {
+	if code := exitCode(ui.Safe(ui.New(testClient(t), ui.Options{})), nil, &errOut); code != 0 || errOut.Len() != 0 {
 		t.Fatalf("exit code = %d, stderr = %q, want 0 and empty", code, errOut.String())
 	}
 }
@@ -189,7 +190,7 @@ func TestNewProgramScrubsDebugEnv(t *testing.T) {
 	t.Setenv("TEA_TRACE", dir+"/trace.log")
 	t.Setenv("TEA_DEBUG", "true")
 	in, out := openDevNull(t), openDevNull(t)
-	if newProgram(ui.New(testClient(t)), in, out) == nil {
+	if newProgram(ui.New(testClient(t), ui.Options{}), in, out) == nil {
 		t.Fatal("newProgram returned nil")
 	}
 	for _, k := range []string{"TEA_TRACE", "TEA_DEBUG"} {
@@ -208,4 +209,39 @@ func testClient(t *testing.T) bao.Client {
 		t.Fatal(err)
 	}
 	return c
+}
+
+func TestMountFlagNormalizes(t *testing.T) {
+	var mounts []string
+	f := parseMount(&mounts)
+	for _, v := range []string{"secret/", "team/kv", "secret"} {
+		if err := f(v); err != nil {
+			t.Fatalf("parseMount(%q) = %v", v, err)
+		}
+	}
+	if want := []string{"secret", "team/kv"}; !slices.Equal(mounts, want) {
+		t.Errorf("mounts = %q, want %q", mounts, want)
+	}
+}
+
+func TestMountFlagEmpty(t *testing.T) {
+	for _, v := range []string{"", "/"} {
+		var out, errOut bytes.Buffer
+		if code := run([]string{"--mount", v}, os.Stdin, &out, &errOut); code != 2 {
+			t.Fatalf("%q: exit code = %d, want 2", v, code)
+		}
+		if !strings.Contains(errOut.String(), "--mount") {
+			t.Errorf("%q: stderr = %q, want it to contain --mount", v, errOut.String())
+		}
+	}
+}
+
+func TestHelpListsMount(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"--help"}, os.Stdin, &out, &errOut); code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	if !strings.Contains(out.String(), "-mount") {
+		t.Errorf("stdout = %q, want it to contain -mount", out.String())
+	}
 }

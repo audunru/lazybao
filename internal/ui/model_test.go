@@ -42,7 +42,12 @@ func deniedLookup(context.Context, string) (bao.TokenInfo, error) {
 
 func start(t *testing.T, c *fakeClient) (*teatest.TestModel, *frames) {
 	t.Helper()
-	m, f := record(ui.New(c))
+	return startWith(t, c, ui.Options{})
+}
+
+func startWith(t *testing.T, c *fakeClient, opts ui.Options) (*teatest.TestModel, *frames) {
+	t.Helper()
+	m, f := record(ui.New(c, opts))
 	return teatest.NewTestModel(t, m, teatest.WithInitialTermSize(80, 24)), f
 }
 
@@ -163,7 +168,7 @@ func TestQuitWithCtrlC(t *testing.T) {
 }
 
 func TestViewZeroSize(_ *testing.T) {
-	m, _ := ui.New(&fakeClient{addr: addr, lookup: okLookup(ciTok)}).Update(tea.WindowSizeMsg{Width: 0, Height: 0})
+	m, _ := ui.New(&fakeClient{addr: addr, lookup: okLookup(ciTok)}, ui.Options{}).Update(tea.WindowSizeMsg{Width: 0, Height: 0})
 	_ = m.View()
 }
 
