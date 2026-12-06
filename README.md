@@ -41,7 +41,7 @@ than once. lazybao then shows only these mounts and does not list them.
 | Key | Action |
 |---|---|
 | `j`/`k`, `↓`/`↑` | move the cursor |
-| `enter`, `l`, `→` | open a mount or folder |
+| `enter`, `l`, `→` | open a mount, folder or secret |
 | `h`, `←` | close a mount or folder, or move to the parent |
 | `/` | filter the visible rows by name |
 | `g` | go to a path that you type |
