@@ -142,7 +142,7 @@ func TestSecretKeysSorted(t *testing.T) {
 	finish(t, tm, keyQ)
 	a, b, c := strings.Index(last, "ka "), strings.Index(last, "kb "), strings.Index(last, "kc ")
 	if a < 0 || a >= b || b >= c {
-		t.Errorf("keys are not sorted ka, kb, kc:\n%s", last)
+		t.Error("the keys are not sorted ka, kb, kc")
 	}
 }
 
@@ -181,7 +181,7 @@ func TestSecretJSONAndMultiline(t *testing.T) {
 		}
 	}
 	if l1 < 0 || l2 <= l1 {
-		t.Errorf("the two lines of multiline are not on two lines (%d, %d):\n%s", l1, l2, last)
+		t.Errorf("the value of multiline is not on two lines (line %d, line %d)", l1, l2)
 	}
 }
 
@@ -202,7 +202,7 @@ func TestSecretDeleted(t *testing.T) {
 	last := f.current()
 	finish(t, tm, keyQ)
 	if strings.Contains(last, masked) {
-		t.Errorf("a deleted version shows a mask:\n%s", last)
+		t.Error("a deleted version shows a mask")
 	}
 }
 
@@ -212,7 +212,7 @@ func TestSecretDestroyed(t *testing.T) {
 	last := f.current()
 	finish(t, tm, keyQ)
 	if strings.Contains(last, masked) {
-		t.Errorf("a destroyed version shows a mask:\n%s", last)
+		t.Error("a destroyed version shows a mask")
 	}
 }
 
@@ -287,7 +287,7 @@ func TestSecretLateRead(t *testing.T) {
 	last := f.current()
 	finish(t, tm, keyQ)
 	if !strings.Contains(last, "tkey") || strings.Contains(last, "password") {
-		t.Errorf("the panel does not show types:\n%s", last)
+		t.Error("the panel does not show the keys of types only")
 	}
 	if f.anyContains("username") {
 		t.Error("a frame shows the keys of db")
@@ -376,6 +376,6 @@ func TestSecretSlashAndGIgnored(t *testing.T) {
 	last := f.current()
 	finish(t, tm, keyQ)
 	if strings.Contains(last, "go to:") || strings.Contains(last, "enter keep") {
-		t.Errorf("an input opened in key focus:\n%s", last)
+		t.Error("an input opened in key focus")
 	}
 }
