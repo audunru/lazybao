@@ -2,7 +2,9 @@ package ui_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -18,7 +20,7 @@ const (
 	addr     = "http://bao.test:8200"
 	token    = "tok-SECRET-1"
 	denied   = "The token is not valid, has expired, or has no permission to look itself up."
-	statusCI = "token: ci-deploy · policies: default, app-read · expires in 23h 14m"
+	statusCI = "token: ci-deploy · expires in 23h 14m · policies: default, app-read"
 )
 
 var (
@@ -241,5 +243,47 @@ func TestRecheckNetworkErrorStaysLoggedIn(t *testing.T) {
 	finish(t, tm, keyQ)               // q quits only in the ready state; on the login screen it is typed
 	if f.anyContains("Token:") {
 		t.Error("a network error during the check sent the user to the login screen")
+	}
+}
+
+func TestStatusLineNarrow(t *testing.T) {
+	c := browseClient([]string{"secret"}, nil)
+	info := bao.TokenInfo{DisplayName: "token", NoExpiry: true}
+	for i := range 12 {
+		info.Policies = append(info.Policies, fmt.Sprintf("policy-%d", i+1))
+	}
+	c.lookup = okLookup(info)
+	tm, f := start(t, c)
+	// The first size of the program can come after a size sent before the first frame.
+	f.waitFor(t, "secret/")
+	tm.Send(tea.WindowSizeMsg{Width: 40, Height: 10})
+	f.waitUntil(t, "with a status line of 40 cells", func(frame string) bool {
+		status, _, _ := strings.Cut(frame, "\n")
+		return strings.HasPrefix(status, "lazybao   token: token · never expires") &&
+			strings.HasSuffix(status, "…") && maxLineWidth(frame) <= 40
+	})
+	finish(t, tm, keyQ)
+}
+
+func TestStatusLineNarrowKeepsExpiry(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ttl  time.Duration
+		want string
+	}{
+		{"token", 768 * time.Hour, "expires in 32d"},
+		{"oidc-first.last@example.com-30", 23*time.Hour + 14*time.Minute, "expires in 23h 14m"},
+	} {
+		c := browseClient([]string{"secret"}, nil)
+		c.lookup = okLookup(bao.TokenInfo{DisplayName: tc.name, Policies: []string{"default", "app-read"}, TTL: tc.ttl})
+		tm, f := start(t, c)
+		f.waitFor(t, "secret/") // see TestStatusLineNarrow
+		tm.Send(tea.WindowSizeMsg{Width: 40, Height: 10})
+		f.waitUntil(t, "with the expiry "+tc.want+" in a status line of 40 cells", func(frame string) bool {
+			status, _, _ := strings.Cut(frame, "\n")
+			return strings.HasPrefix(status, "lazybao   token: ") && strings.Contains(status, tc.want) &&
+				maxLineWidth(status) <= 40
+		})
+		finish(t, tm, keyQ)
 	}
 }

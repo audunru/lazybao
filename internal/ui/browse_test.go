@@ -360,12 +360,12 @@ func TestHelpLineWhileInputHasFocus(t *testing.T) {
 	_, tm, f, done := openApp(t)
 	f.waitFor(t, "q quit")
 	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
-	f.waitFor(t, "enter keep · esc clear · ctrl+c quit")
+	f.waitFor(t, "enter keep · esc clear · ctrl+u erase · ctrl+c quit")
 	f.waitGone(t, "q quit")
 	tm.Send(keyEsc)
 	f.waitFor(t, "q quit")
 	tm.Send(keyG)
-	f.waitFor(t, "enter ok · esc cancel · ctrl+c quit")
+	f.waitFor(t, "enter ok · esc cancel · ctrl+u erase · ctrl+c quit")
 	f.waitGone(t, "q quit")
 	tm.Send(keyEsc)
 	f.waitFor(t, "q quit")
@@ -675,5 +675,43 @@ func TestListRemovesRowUnderCursor(t *testing.T) {
 	close(release)
 	f.waitFor(t, "app/")
 	f.waitFor(t, "> ▾ secret/")
+	finish(t, tm, keyQ)
+}
+
+func TestHelpNarrow(t *testing.T) {
+	_, tm, f, done := openApp(t)
+	for _, size := range []tea.WindowSizeMsg{{Width: 60, Height: 15}, {Width: 40, Height: 10}} {
+		tm.Send(size)
+		// The help line is cut at the width and ends in "…".
+		f.waitUntil(t, fmt.Sprintf("with a help line cut at %d cells", size.Width), func(frame string) bool {
+			help := lastLine(frame)
+			return strings.HasSuffix(help, " …") && maxLineWidth(help) <= size.Width
+		})
+	}
+	done()
+}
+
+func TestTitlePosition(t *testing.T) {
+	tm, f := start(t, manyClient(39))
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "item1")
+	tm.Send(keyJ)
+	tm.Send(keyJ)
+	f.waitFor(t, "┌ secrets 3/40 ")
+	finish(t, tm, keyQ)
+}
+
+func TestTitlePositionFilter(t *testing.T) {
+	tm, f := start(t, manyClient(39))
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "item1")
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
+	typeText(tm, "item3")
+	// secret/ and the 11 matches: item3 and item30 to item39.
+	f.waitFor(t, "/12 ")
+	f.waitFor(t, "┌ secrets /item3 ")
+	tm.Send(keyEsc)
 	finish(t, tm, keyQ)
 }

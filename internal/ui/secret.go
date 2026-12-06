@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
@@ -78,22 +79,22 @@ func (v secretView) key(msg tea.KeyPressMsg) (secretView, tea.Cmd) {
 	if len(v.keys) == 0 || v.s.Deleted || v.s.Destroyed {
 		return v, nil
 	}
-	switch msg.String() {
-	case "j", "down":
+	switch {
+	case key.Matches(msg, keyDown):
 		v.cursor = min(v.cursor+1, len(v.keys)-1)
-	case "k", "up":
+	case key.Matches(msg, keyUp):
 		v.cursor = max(v.cursor-1, 0)
-	case "enter":
+	case key.Matches(msg, keyShow):
 		v.shown = slices.Clone(v.shown)
 		v.shown[v.cursor] = !v.shown[v.cursor]
-	case "a":
+	case key.Matches(msg, keyShowAll):
 		// When a value is hidden, show all; else hide all.
 		all := slices.Contains(v.shown, false)
 		v.shown = make([]bool, len(v.keys))
 		for i := range v.shown {
 			v.shown[i] = all
 		}
-	case "y":
+	case key.Matches(msg, keyCopy):
 		// Copy works on a hidden value and does not show it. The text is raw: OSC 52 is base64.
 		k := cutMiddle(clean(v.keys[v.cursor]), keyMax)
 		text, err := valueText(v.s.Data[v.keys[v.cursor]])
@@ -118,15 +119,9 @@ func (v secretView) hideAll() secretView {
 	return v
 }
 
-// help is the help line in key focus.
-func (v secretView) help() string {
-	if v.note != "" {
-		return v.note
-	}
-	if v.loading || v.errText != "" || v.s.Destroyed || v.s.Deleted || len(v.keys) == 0 {
-		return "h back · q quit"
-	}
-	return "enter show · a show all · y copy · h back · q quit"
+// hasKeys reports whether the view has keys to move in, show and copy.
+func (v secretView) hasKeys() bool {
+	return !v.loading && v.errText == "" && !v.s.Destroyed && !v.s.Deleted && len(v.keys) > 0
 }
 
 // scroll moves top so that the cursor key is visible in a panel of width × height.

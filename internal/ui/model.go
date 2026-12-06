@@ -7,8 +7,11 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/help"
+	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/audunru/lazybao/internal/bao"
 )
@@ -67,6 +70,10 @@ type model struct {
 	gen int
 	// clock makes the waits of the idle hide.
 	clock clock
+	// help renders the key help. Its ShowAll is true while the full help shows.
+	help help.Model
+	// sent is the size that browse has now. The help height changes it.
+	sent tea.WindowSizeMsg
 }
 
 // Options are the settings of the UI.
@@ -98,7 +105,7 @@ func newModel(c bao.Client, opts Options, clk clock) tea.Model {
 	ctx, cancel := context.WithCancel(context.Background())
 	m := model{
 		client: c, opts: opts, state: login, input: in, ctx: ctx, cancel: cancel, width: 80, height: 24,
-		clock: clk,
+		clock: clk, help: newHelp(),
 	}
 	if c.HasToken() {
 		m.state = connecting
@@ -140,7 +147,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// A new login makes the tree again; the check at expiry keeps it.
 			m.gen++
 			m.browse, load = newBrowse(m.ctx, m.client, m.opts, m.gen, m.clock)
-			m.browse, _ = m.browse.update(m.browseSize())
+			m.sent = m.browseSize()
+			m.browse, _ = m.browse.update(m.sent)
 		}
 		if msg.info.NoExpiry {
 			m.expiresAt = time.Time{}
@@ -150,12 +158,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(load, tick(m.expiresAt))
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		if m.state == ready {
-			var cmd tea.Cmd
-			m.browse, cmd = m.browse.update(m.browseSize())
-			return m, cmd
-		}
-		return m, nil
+		return m.resize(), nil
 	case tickMsg:
 		if m.state != ready {
 			return m, nil
@@ -168,12 +171,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// expired gives an error, and as in the web UI, the user goes back to the login screen.
 		return m, m.lookup()
 	case tea.KeyPressMsg:
-		switch key := msg.String(); {
-		case key == "ctrl+c", key == "q" && m.state == connecting,
-			key == "q" && m.state == ready && !m.browse.inputActive():
+		switch {
+		case key.Matches(msg, keyCtrlC),
+			key.Matches(msg, keyQuit) && (m.state == connecting || m.state == ready && !m.browse.inputActive()):
 			m.cancel()
 			return m, tea.Quit
-		case key == "enter" && m.state == login:
+		case key.Matches(msg, keyHelp) && m.state == ready && !m.browse.inputActive():
+			// ? is the next key after a copy, so the note goes.
+			m.help.ShowAll = !m.help.ShowAll
+			m.browse.sec.note = ""
+			return m.resize(), nil
+		case key.Matches(msg, keyEnter) && m.state == login:
 			token := m.input.Value()
 			if token == "" {
 				return m, nil
@@ -192,52 +200,102 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.state == ready {
 		var cmd tea.Cmd
 		m.browse, cmd = m.browse.update(msg)
-		return m, cmd
+		// The screen can change (key focus, an input, a note), and with it the height of the help.
+		return m.resize(), cmd
 	}
 	return m, nil
 }
 
+// resize gives browse its size when it changed.
+func (m model) resize() model {
+	if s := m.browseSize(); m.state == ready && s != m.sent {
+		m.sent = s
+		m.browse, _ = m.browse.update(s)
+	}
+	return m
+}
+
 // browseSize is the size of the browse area: the window without the status line and the key help.
 func (m model) browseSize() tea.WindowSizeMsg {
-	return tea.WindowSizeMsg{Width: m.width, Height: m.height - 2}
+	return tea.WindowSizeMsg{Width: m.width, Height: m.height - 1 - strings.Count(m.helpText(m.helpMax()), "\n") - 1}
+}
+
+// helpMax is the most lines that the help takes: 1 for the short help. The full help leaves 3
+// lines for the browse area, the least that it can show.
+func (m model) helpMax() int {
+	if !m.help.ShowAll {
+		return 1
+	}
+	return max(m.height-1-3, 1)
 }
 
 func (m model) View() tea.View {
 	var b strings.Builder
-	b.WriteString("lazybao   ")
 	switch m.state {
 	case connecting:
-		b.WriteString(m.client.Address() + "\n\nConnecting to " + m.client.Address() + "…\n\nctrl+c quit\n")
+		b.WriteString("lazybao   " + m.client.Address() + "\n\nConnecting to " + m.client.Address() + "…\n\n" + m.helpText(1) + "\n")
 	case login:
-		b.WriteString(m.client.Address() + "\n\nToken: " + m.input.View() + "\n\n")
+		b.WriteString("lazybao   " + m.client.Address() + "\n\nToken: " + m.input.View() + "\n\n")
 		if m.errMsg != "" {
 			b.WriteString("✗ " + m.errMsg + "\n\n")
 		}
-		b.WriteString("enter log in · ctrl+c quit\n")
+		b.WriteString(m.helpText(1) + "\n")
 	case ready:
 		size := m.browseSize()
-		help := "j/k move · enter open · h close · / filter · g go to path · q quit"
-		switch {
-		case m.browse.focus == keysFocus:
-			help = m.browse.sec.help()
-		case m.browse.going:
-			help = "enter ok · esc cancel · ctrl+c quit"
-		case m.browse.filtering:
-			help = "enter keep · esc clear · ctrl+c quit"
-		}
-		b.WriteString(statusLine(m.info, m.expiresAt, time.Now()) + "\n" + m.browse.view(size.Width, size.Height) +
-			"\n" + help)
+		b.WriteString(statusLine(m.info, m.expiresAt, time.Now(), m.width) + "\n" + m.browse.view(size.Width, size.Height) +
+			"\n" + m.helpText(m.helpMax()))
 	}
 	return tea.NewView(b.String())
 }
 
-// statusLine returns the facts about the token at now. It never holds the token. The text from the
-// server is cleaned of control characters.
-func statusLine(info bao.TokenInfo, expiresAt, now time.Time) string {
+// bindings gives the help list of the screen that shows now.
+func (m model) bindings() []key.Binding {
+	all := m.help.ShowAll
+	switch {
+	case m.state == connecting:
+		return connectingHelp
+	case m.state == login:
+		return loginHelp
+	case m.browse.focus == keysFocus && !m.browse.sec.hasKeys() && all:
+		return noKeysFullHelp
+	case m.browse.focus == keysFocus && !m.browse.sec.hasKeys():
+		return noKeysShortHelp
+	case m.browse.focus == keysFocus && all:
+		return secretFullHelp
+	case m.browse.focus == keysFocus:
+		return secretShortHelp
+	case m.browse.going:
+		return goToHelp
+	case m.browse.filtering:
+		return filterHelp
+	case all:
+		return treeFullHelp
+	}
+	return treeShortHelp
+}
+
+// helpText is the key help in at most maxLines lines of the window width. The note of a copy shows
+// in its place, until the next key.
+func (m model) helpText(maxLines int) string {
+	if m.state == ready && m.browse.focus == keysFocus && m.browse.sec.note != "" {
+		return cut(m.browse.sec.note, m.width)
+	}
+	return helpView(m.help, m.bindings(), m.width, maxLines)
+}
+
+// statusLine returns the top line with the facts about the token at now, in width cells. It never
+// holds the token. The text from the server is cleaned of control characters. The expiry comes
+// before the policies. When the line does not fit, the display name is shortened so that the
+// expiry stays, with room for the "…" of the cut policies.
+func statusLine(info bao.TokenInfo, expiresAt, now time.Time, width int) string {
 	policies := make([]string, len(info.Policies))
 	for i, p := range info.Policies {
 		policies[i] = clean(p)
 	}
-	return "token: " + clean(info.DisplayName) + " · policies: " + strings.Join(policies, ", ") +
-		" · " + expiry(expiresAt, now)
+	const head = "lazybao   token: "
+	name, exp, rest := clean(info.DisplayName), " · "+expiry(expiresAt, now), " · policies: "+strings.Join(policies, ", ")
+	if lipgloss.Width(head+name+exp+rest) > width {
+		name = cutMiddle(name, max(width-lipgloss.Width(head+exp)-1, 1))
+	}
+	return cut(head+name+exp+rest, width)
 }
