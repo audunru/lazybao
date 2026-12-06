@@ -442,3 +442,14 @@ func TestSecretDefaultHideAfter(t *testing.T) {
 	f.waitGone(t, "VAL-PASS-2")
 	finish(t, tm, keyQ)
 }
+
+func TestCopyHelpLine(t *testing.T) {
+	_, tm, f := openSecret(t, secrets(map[string]bao.Secret{"app/db": dbSecret}))
+	f.waitFor(t, "password")
+	tm.Send(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	f.waitFor(t, "copied password")
+	tm.Send(keyJ)
+	f.waitFor(t, "y copy")
+	finish(t, tm, keyQ)
+	noValue(t, f)
+}

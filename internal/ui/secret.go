@@ -41,8 +41,9 @@ type secretView struct {
 	keys        []string // the keys of s.Data, sorted
 	shown       []bool   // shown[i] is true when the value of keys[i] is shown
 	cursor      int
-	top         int // the first visible line of the key list
-	idle        int // the idle number: each key while a value is shown adds one
+	top         int    // the first visible line of the key list
+	idle        int    // the idle number: each key while a value is shown adds one
+	note        string // the help line after y, until the next key
 }
 
 // newSecretView is the view of mount/path while it loads.
@@ -69,6 +70,7 @@ func (v secretView) loaded(s bao.Secret, err error) secretView {
 
 // key handles a key in key focus. Back and quit are handled by browse and the model.
 func (v secretView) key(msg tea.KeyPressMsg) (secretView, tea.Cmd) {
+	v.note = ""
 	if len(v.keys) == 0 || v.s.Deleted || v.s.Destroyed {
 		return v, nil
 	}
@@ -87,6 +89,16 @@ func (v secretView) key(msg tea.KeyPressMsg) (secretView, tea.Cmd) {
 		for i := range v.shown {
 			v.shown[i] = all
 		}
+	case "y":
+		// Copy works on a hidden value and does not show it. The text is raw: OSC 52 is base64.
+		k := clean(v.keys[v.cursor])
+		text, err := valueText(v.s.Data[v.keys[v.cursor]])
+		if err != nil {
+			v.note = "cannot copy " + k
+			return v, nil
+		}
+		v.note = "copied " + k
+		return v, tea.SetClipboard(text)
 	}
 	return v, nil
 }
@@ -101,7 +113,12 @@ func (v secretView) hideAll() secretView {
 }
 
 // help is the help line in key focus.
-func (v secretView) help() string { return "enter show · a show all · y copy · h back · q quit" }
+func (v secretView) help() string {
+	if v.note != "" {
+		return v.note
+	}
+	return "enter show · a show all · y copy · h back · q quit"
+}
 
 // scroll moves top so that the cursor key is visible in a panel of width × height.
 func (v secretView) scroll(width, height int) secretView {
