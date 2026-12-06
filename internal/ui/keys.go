@@ -27,6 +27,9 @@ var (
 	keyStageArea = key.NewBinding(key.WithKeys("ctrl+d")) // enter adds a line in the text area
 	keyToArea    = key.NewBinding(key.WithKeys("ctrl+e"))
 	keyCancel    = key.NewBinding(key.WithKeys("esc"))
+	keyYes       = key.NewBinding(key.WithKeys("y"))
+	// keyAny is only for the help of a question: every key that is not y is no.
+	keyAny = key.NewBinding(key.WithKeys("any"))
 )
 
 // withHelp is b with the help text k and desc.
@@ -88,6 +91,8 @@ var (
 	areaEditorHelp = []key.Binding{
 		withHelp(keyStageArea, "ctrl+d", "stage"), withHelp(keyCancel, "esc", "cancel"), withHelp(keyCtrlC, "ctrl+c", "quit"),
 	}
+	// A question. Every key is an answer, so it has one list.
+	askHelp = []key.Binding{withHelp(keyYes, "y", "yes"), withHelp(keyAny, "any other key:", "no")}
 	// The secret without keys: loading, failed, deleted, destroyed or empty.
 	noKeysShortHelp = []key.Binding{withHelp(keyBack, "h", "back"), withHelp(keyQuit, "q", "quit")}
 	noKeysFullHelp  = []key.Binding{

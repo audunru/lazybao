@@ -88,11 +88,20 @@ func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int, clk clo
 	}
 }
 
-// inputActive reports whether an input has focus, so that q and ? are typed: the filter, the
-// go-to input or the editor of a value.
+// inputActive reports whether an input has focus, so that q and ? are typed or are answers: the
+// filter, the go-to input, the editor of a value or a question.
 func (b browse) inputActive() bool {
-	return b.treeInput() || b.focus == keysFocus && b.sec.editorOpen()
+	return b.treeInput() || b.focus == keysFocus && (b.sec.editorOpen() || b.sec.ask != askNone)
 }
+
+// asksQuit reports whether quit must go to the secret view: to ask the quit question when there
+// are changes, or to answer the open question.
+func (b browse) asksQuit() bool {
+	return b.focus == keysFocus && (b.sec.ask != askNone || b.sec.hasChanges())
+}
+
+// quitMsg asks the model to quit: the answer yes to the quit question.
+type quitMsg struct{}
 
 // treeInput reports whether an input of the left panel has focus.
 func (b browse) treeInput() bool { return b.filtering || b.going }
@@ -174,6 +183,9 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 		// The focus and the cursor stay.
 		b.sec = b.sec.hideAll().scroll(b.secretSize())
 	case tea.PasteMsg:
+		if b.focus == keysFocus && b.sec.ask != askNone {
+			return b, nil
+		}
 		if b.focus == keysFocus && b.sec.editorOpen() {
 			var cmd tea.Cmd
 			b.sec, cmd = b.sec.editorInput(msg)
@@ -282,7 +294,7 @@ func (b browse) key(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 			return b, nil
 		}
 		if r.n.kind == secretKind {
-			return b.open(r.n)
+			return b.open(r.n.mount, r.n.path)
 		}
 		r.n.open = true
 		if r.n.state == notLoaded || r.n.state == failed {
@@ -307,12 +319,12 @@ func (b browse) key(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	return b, nil
 }
 
-// open starts the read of the secret n and moves the focus to its keys.
-func (b browse) open(n *node) (browse, tea.Cmd) {
+// open starts the read of the secret mount/path and moves the focus to its keys.
+func (b browse) open(mount, path string) (browse, tea.Cmd) {
 	b.seq++
-	b.focus, b.sec = keysFocus, newSecretView(n.mount, n.path)
+	b.focus, b.sec = keysFocus, newSecretView(mount, path)
 	b.sec.readOnly = b.readOnly
-	c, ctx, gen, seq, mount, path := b.client, b.ctx, b.gen, b.seq, n.mount, n.path
+	c, ctx, gen, seq := b.client, b.ctx, b.gen, b.seq
 	return b, func() tea.Msg {
 		s, err := c.Read(ctx, mount, path)
 		return readMsg{gen: gen, seq: seq, s: s, err: err}
@@ -320,12 +332,25 @@ func (b browse) open(n *node) (browse, tea.Cmd) {
 }
 
 // secretKey handles a key in key focus. Back to the tree drops the secret, not only the shown
-// values. q and ctrl+c are handled by the model. While a value is shown, each key moves the end of
-// the idle time. One timer waits at a time, so that keys do not start a timer each.
+// values. The model handles q and ctrl+c, and gives them here only when they ask or answer the
+// quit question. While a value is shown, each key moves the end of the idle time. One timer waits
+// at a time, so that keys do not start a timer each.
 func (b browse) secretKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
+	if b.sec.ask != askNone {
+		return b.answer(msg)
+	}
 	switch {
+	// q in the editor is typed. ctrl+c comes here only when there are changes.
+	case key.Matches(msg, keyCtrlC) || !b.sec.editorOpen() && key.Matches(msg, keyQuit):
+		// The note of a copy goes, so that the help line shows the answers.
+		b.sec.ask, b.sec.note = askQuit, ""
+		return b, nil
 	// In the editor, h and esc go to the editor. In edit mode, esc is discard, not back.
 	case !b.sec.editorOpen() && key.Matches(msg, keyBack) && (!b.sec.editing || !key.Matches(msg, keyDiscard)):
+		if b.sec.hasChanges() {
+			b.sec.ask, b.sec.note = askLeave, ""
+			return b, nil
+		}
 		b.focus, b.sec = treeFocus, secretView{}
 		return b, nil
 	}
@@ -340,6 +365,25 @@ func (b browse) secretKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 		}
 	}
 	return b, cmd
+}
+
+// answer handles the answer msg to the open question. Discard reads the secret again, so that the
+// user sees the latest version.
+func (b browse) answer(msg tea.KeyPressMsg) (browse, tea.Cmd) {
+	k := b.sec.ask
+	var res askResult
+	if b.sec, res = b.sec.answer(msg); res == answerNo {
+		return b, nil
+	}
+	switch k {
+	case askDiscard:
+		return b.open(b.sec.mount, b.sec.path)
+	case askLeave:
+		b.focus, b.sec = treeFocus, secretView{}
+	case askQuit:
+		return b, func() tea.Msg { return quitMsg{} }
+	}
+	return b, nil
 }
 
 // secretSize is the size of the inside of the right panel: without the borders and the left

@@ -173,10 +173,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// The time is up. Ask the server again: a renewed token gets a new TTL. A token that has
 		// expired gives an error, and as in the web UI, the user goes back to the login screen.
 		return m, m.lookup()
+	case quitMsg:
+		m.cancel()
+		return m, tea.Quit
 	case tea.KeyPressMsg:
+		// With changes in the secret view, q and ctrl+c go to browse: they ask the quit question.
+		asks := m.state == ready && m.browse.asksQuit()
 		switch {
-		case key.Matches(msg, keyCtrlC),
-			key.Matches(msg, keyQuit) && (m.state == connecting || m.state == ready && !m.browse.inputActive()):
+		case key.Matches(msg, keyCtrlC) && !asks,
+			key.Matches(msg, keyQuit) && (m.state == connecting || m.state == ready && !m.browse.inputActive() && !asks):
 			m.cancel()
 			return m, tea.Quit
 		case key.Matches(msg, keyHelp) && m.state == ready && !m.browse.inputActive():
@@ -263,6 +268,8 @@ func (m model) bindings() []key.Binding {
 		return noKeysFullHelp
 	case m.browse.focus == keysFocus && !m.browse.sec.hasKeys():
 		return noKeysShortHelp
+	case m.browse.focus == keysFocus && m.browse.sec.ask != askNone:
+		return askHelp
 	case m.browse.focus == keysFocus && m.browse.sec.editorOpen() && m.browse.sec.ed.multi:
 		return areaEditorHelp
 	case m.browse.focus == keysFocus && m.browse.sec.editorOpen():

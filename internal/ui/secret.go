@@ -54,6 +54,7 @@ type secretView struct {
 	staged   map[string]any
 	readOnly bool
 	ed       *editor // the open editor of a value; nil when it is closed
+	ask      askKind // the open question; askNone when no question shows
 }
 
 // newSecretView is the view of mount/path while it loads.
@@ -150,7 +151,11 @@ func (v secretView) scroll(width, height int) secretView {
 // view renders the inside of the right panel in width × height.
 func (v secretView) view(width, height int) string {
 	head, body, first, last := v.lines(width)
-	if v.ed != nil {
+	switch {
+	case v.ask != askNone:
+		// The question takes the place of the key list, also of an open editor.
+		body, first, last = wrap(askText(v.ask), width), 0, 0
+	case v.ed != nil:
 		// The editor takes the place of the key list.
 		body, first, last = v.editorLines(width), 0, 0
 	}

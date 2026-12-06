@@ -100,7 +100,6 @@ func (f *fakeClient) Write(ctx context.Context, mount, path string, data map[str
 	return f.write(ctx, mount, path, data, cas)
 }
 
-//nolint:unused // the edit tests of the next tasks use it
 func (f *fakeClient) writeCalls() []fakeWrite {
 	f.mu.Lock()
 	defer f.mu.Unlock()

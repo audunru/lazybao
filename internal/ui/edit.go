@@ -104,7 +104,9 @@ func (v secretView) editKey(msg tea.KeyPressMsg) (secretView, bool) {
 	case key.Matches(msg, keyEnter):
 		return v.openEditor(), true
 	case key.Matches(msg, keyDiscard):
-		if !v.hasChanges() {
+		if v.hasChanges() {
+			v.ask = askDiscard
+		} else {
 			v = v.stopEdit()
 		}
 		return v, true
@@ -282,4 +284,42 @@ func (v secretView) editorLines(width int) []string {
 		out = append(out, e.errText)
 	}
 	return out
+}
+
+// askKind is the question that the right panel shows in place of the key list.
+type askKind int
+
+const (
+	askNone    askKind = iota
+	askDiscard         // esc in edit mode: discard the changes and read again
+	askLeave           // h or ← in edit mode: discard the changes and go back to the tree
+	askQuit            // q or ctrl+c: quit and lose the changes
+	askSave            // s: write the staged changes
+)
+
+// askResult is the answer to a question.
+type askResult int
+
+const (
+	answerNo askResult = iota
+	answerYes
+)
+
+// askText gives the text of the question k.
+func askText(k askKind) string {
+	if k == askQuit {
+		return "Quit and discard the staged changes? y/N"
+	}
+	return "Discard the staged changes? y/N"
+}
+
+// answer closes the open question with the answer msg. y is yes, and in the quit question a second
+// ctrl+c is yes too. Every other key is no.
+func (v secretView) answer(msg tea.KeyPressMsg) (secretView, askResult) {
+	k := v.ask
+	v.ask = askNone
+	if key.Matches(msg, keyYes) || k == askQuit && key.Matches(msg, keyCtrlC) {
+		return v, answerYes
+	}
+	return v, answerNo
 }

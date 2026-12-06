@@ -46,7 +46,7 @@ func TestEditJSONStagesNumber(t *testing.T) {
 		t.Fatal("ctrl+d did not close the editor")
 	}
 	if got := v.staged["n"]; got != json.Number("4") {
-		t.Errorf("staged n is %#v; want json.Number(\"4\")", got)
+		t.Error("staged n is not the number 4")
 	}
 }
 
@@ -54,7 +54,7 @@ func TestEditToAreaStagesNewline(t *testing.T) {
 	v := viewOf(map[string]any{"k": "ab"}).startEdit()
 	v = send(t, v, press("enter"), ctrl('e'), press("enter"), press("c"), ctrl('d'))
 	if got := v.staged["k"]; got != "ab\nc" {
-		t.Errorf("staged k is %q; want %q", got, "ab\nc")
+		t.Error("staged k is not the text with the new line")
 	}
 }
 
@@ -64,7 +64,7 @@ func TestEditPasteEscapeStaged(t *testing.T) {
 	v := viewOf(map[string]any{"k": "old"}).startEdit()
 	v = send(t, v, press("enter"), ctrl('u'), tea.PasteMsg{Content: "evil\x1b[2J\x1b]52;c;ZZ\x07"}, press("enter"))
 	if got, want := v.staged["k"], "evil[2J]52;c;ZZ"; got != want {
-		t.Errorf("staged k is %q; want %q", got, want)
+		t.Error("staged k is not the pasted text without control characters")
 	}
 }
 
@@ -85,7 +85,7 @@ func TestEditStageKeepsCopies(t *testing.T) {
 	before := v
 	v = send(t, v, press("enter"), ctrl('u'), press("x"), press("enter"))
 	if v.staged["k"] != "x" {
-		t.Fatalf("staged k is %q; want %q", v.staged["k"], "x")
+		t.Fatal("staged k is not the typed text")
 	}
 	if before.staged["k"] != "old" {
 		t.Error("the stage changed the staged map of an earlier copy")

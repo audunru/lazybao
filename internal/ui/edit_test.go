@@ -142,7 +142,7 @@ func TestEditStageString(t *testing.T) {
 	if strings.Contains(f.current(), "~ username") {
 		t.Error("username has the staged marker")
 	}
-	finish(t, tm, keyQ)
+	quitWithChanges(t, tm)
 	if n := len(c.writeCalls()); n != 0 {
 		t.Errorf("%d writes; want 0", n)
 	}
@@ -192,7 +192,7 @@ func TestEditJSONValue(t *testing.T) {
 	f.waitGone(t, "edit n")
 	f.waitFor(t, "> ~ n")
 	f.waitFor(t, "1 staged")
-	finish(t, tm, keyQ)
+	quitWithChanges(t, tm)
 }
 
 func TestEditMultiLine(t *testing.T) {
@@ -208,7 +208,7 @@ func TestEditMultiLine(t *testing.T) {
 	tm.Send(keyCtrlD)
 	f.waitGone(t, "edit m")
 	f.waitFor(t, "1 staged")
-	finish(t, tm, keyQ)
+	quitWithChanges(t, tm)
 }
 
 func TestEditToArea(t *testing.T) {
@@ -222,7 +222,7 @@ func TestEditToArea(t *testing.T) {
 	tm.Send(keyCtrlD)
 	f.waitGone(t, "edit password")
 	f.waitFor(t, "1 staged")
-	finish(t, tm, keyQ)
+	quitWithChanges(t, tm)
 }
 
 func TestEditPaste(t *testing.T) {
@@ -232,7 +232,7 @@ func TestEditPaste(t *testing.T) {
 	f.waitFor(t, "pasted-1")
 	tm.Send(enter)
 	f.waitFor(t, "1 staged")
-	finish(t, tm, keyQ)
+	quitWithChanges(t, tm)
 }
 
 func TestEditPasteEscape(t *testing.T) {
@@ -244,7 +244,7 @@ func TestEditPasteEscape(t *testing.T) {
 	f.waitFor(t, "1 staged")
 	tm.Send(keyA)
 	f.waitFor(t, "username  VAL-USER-1")
-	finish(t, tm, keyQ)
+	quitWithChanges(t, tm)
 	if f.anyContains("\x1b[2J") || f.anyContains("\x1b]52") {
 		t.Error("a frame holds the escape sequence of the pasted text")
 	}
@@ -304,5 +304,110 @@ func TestEditQTypedInEditor(t *testing.T) {
 	if strings.Contains(f.current(), "j/k") {
 		t.Error("? opened the full help in the editor")
 	}
+	quitWithChanges(t, tm)
+}
+
+const (
+	askDiscardText = "Discard the staged changes? y/N"
+	askQuitText    = "Quit and discard the staged changes? y/N"
+)
+
+var keyN = tea.KeyPressMsg{Code: 'n', Text: "n"}
+
+// quitWithChanges quits with changes: ctrl+c asks the quit question, and a second ctrl+c quits.
+func quitWithChanges(t *testing.T, tm *teatest.TestModel) {
+	t.Helper()
+	tm.Send(ctrlC)
 	finish(t, tm, ctrlC)
+}
+
+// stageOne opens db, starts edit mode and stages a new password.
+func stageOne(t *testing.T) (*fakeClient, *teatest.TestModel, *frames) {
+	t.Helper()
+	c, tm, f := openEdit(t)
+	tm.Send(keyCtrlU)
+	typeText(tm, "new-1")
+	tm.Send(enter)
+	f.waitFor(t, "· edit · 1 staged")
+	return c, tm, f
+}
+
+func TestEscWithChangesAsks(t *testing.T) {
+	c, tm, f := stageOne(t)
+	tm.Send(keyEsc)
+	f.waitFor(t, askDiscardText)
+	f.waitFor(t, "y yes · any other key: no")
+	tm.Send(keyN)
+	f.waitGone(t, askDiscardText)
+	f.waitFor(t, "· edit · 1 staged")
+	tm.Send(keyEsc)
+	f.waitFor(t, askDiscardText)
+	tm.Send(keyY)
+	f.waitGone(t, "· edit")
+	f.waitFor(t, "version 1")
+	finish(t, tm, keyQ)
+	if reads := c.readCalls(); len(reads) != 2 || reads[1] != "secret/app/db" {
+		t.Errorf("reads %q; want a second read of secret/app/db", reads)
+	}
+}
+
+func TestLeaveWithChangesAsks(t *testing.T) {
+	_, tm, f := stageOne(t)
+	tm.Send(keyH)
+	f.waitFor(t, askDiscardText)
+	tm.Send(enter)
+	f.waitGone(t, askDiscardText)
+	f.waitFor(t, "· edit · 1 staged")
+	tm.Send(keyH)
+	f.waitFor(t, askDiscardText)
+	tm.Send(keyY)
+	f.waitFor(t, ">       db")
+	finish(t, tm, keyQ)
+}
+
+func TestQuitWithChangesAsks(t *testing.T) {
+	_, tm, f := stageOne(t)
+	tm.Send(keyQ)
+	f.waitFor(t, askQuitText)
+	tm.Send(keyN)
+	f.waitGone(t, askQuitText)
+	f.waitFor(t, "· edit · 1 staged")
+	tm.Send(keyQ)
+	f.waitFor(t, askQuitText)
+	finish(t, tm, keyY)
+}
+
+func TestCtrlCWithChangesAsks(t *testing.T) {
+	_, tm, f := stageOne(t)
+	tm.Send(ctrlC)
+	f.waitFor(t, askQuitText)
+	finish(t, tm, ctrlC)
+}
+
+func TestUnstagedEditorTextAsks(t *testing.T) {
+	_, tm, f := openEdit(t)
+	typeText(tm, "x")
+	tm.Send(ctrlC)
+	f.waitFor(t, askQuitText)
+	finish(t, tm, ctrlC)
+}
+
+func TestQuitWithoutChanges(t *testing.T) {
+	_, tm, f := openSecret(t, secrets(map[string]bao.Secret{"app/db": dbSecret}))
+	f.waitFor(t, "password")
+	tm.Send(keyE)
+	f.waitFor(t, "· edit")
+	finish(t, tm, keyQ)
+	if f.anyContains(askQuitText) {
+		t.Error("q without changes asked the quit question")
+	}
+}
+
+func TestQuitQuestionAfterCopy(t *testing.T) {
+	_, tm, f := stageOne(t)
+	tm.Send(keyY)
+	f.waitFor(t, "to the clipboard")
+	tm.Send(keyQ)
+	f.waitFor(t, "y yes · any other key: no")
+	finish(t, tm, keyY)
 }
