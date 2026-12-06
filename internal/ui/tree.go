@@ -188,7 +188,7 @@ func (t *tree) find(mount, path string) *node {
 //
 // The nodes that ensure adds are typed. A successful LIST of the parent removes a typed node or
 // clears its mark. A read of a typed secret that gives 404 removes it, and the typed folders
-// above it that it leaves empty (dropTyped). A failed LIST and a Denied read remove nothing: the
+// above it that it leaves empty and that had no LIST (dropTyped). A failed LIST and a Denied read remove nothing: the
 // path can exist, and the token cannot see it.
 func (t *tree) ensure(mount, path string) *node {
 	n := t.mount(mount)
@@ -207,9 +207,10 @@ func (t *tree) ensure(mount, path string) *node {
 }
 
 // dropTyped removes n when it is typed, and then each typed folder above it that has no children
-// left. The mount stays.
+// left and had no LIST. A folder with a LIST (running, failed or empty) stays: the user opened
+// it, and a failed LIST removes nothing. The mount stays.
 func (t *tree) dropTyped(n *node) {
-	for n != nil && n.typed && n.parent != nil && len(n.children) == 0 {
+	for n != nil && n.typed && n.parent != nil && len(n.children) == 0 && (n.kind == secretKind || n.state == notLoaded) {
 		p := n.parent
 		p.children = slices.DeleteFunc(p.children, func(c *node) bool { return c == n })
 		n = p

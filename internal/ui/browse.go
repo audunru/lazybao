@@ -46,8 +46,9 @@ type browse struct {
 	// true while the input has focus.
 	filter    textinput.Model
 	filtering bool
-	// goTo is the input of g. Its placeholder is the folder of the cursor. goErr is the message on
-	// its line; typing clears it.
+	// goTo is the input of g. Its placeholder is the folder of the cursor, read at each use: a LIST
+	// can change the tree while the input is open. goErr is the message on its line; typing clears
+	// it.
 	goTo  textinput.Model
 	going bool
 	goErr string
@@ -320,7 +321,6 @@ func (b browse) key(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 		return b, b.filter.Focus()
 	case key.Matches(msg, keyGoTo):
 		b.going, b.goErr = true, ""
-		b.goTo.Placeholder = b.folderOfCursor()
 		b.goTo.SetValue("")
 		b.scroll()
 		return b, b.goTo.Focus()
@@ -544,7 +544,7 @@ func (b browse) goKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 		return b.goEnter()
 	case key.Matches(msg, keyTab):
 		b.goErr = ""
-		b.goTo.SetValue(b.goTo.Placeholder)
+		b.goTo.SetValue(b.folderOfCursor())
 		b.goTo.CursorEnd()
 		return b, nil
 	case key.Matches(msg, keyEsc):
@@ -569,7 +569,7 @@ func (b browse) goInput(msg tea.Msg) (browse, tea.Cmd) {
 func (b browse) goEnter() (browse, tea.Cmd) {
 	v := b.goTo.Value()
 	if v == "" {
-		v = b.goTo.Placeholder
+		v = b.folderOfCursor()
 	}
 	full := clean(v)
 	mount, path, ok := b.tree.splitPath(full)
@@ -680,9 +680,11 @@ func (b browse) view(width, height int) string {
 		}
 		w := max(leftW-5-lipgloss.Width(in.Prompt), 1)
 		in.SetWidth(w)
-		// The input cuts a long placeholder at its end. The end of the folder is where enter goes,
-		// so the placeholder is cut at its start.
-		in.Placeholder = cutStart(in.Placeholder, w)
+		if b.going {
+			// The input cuts a long placeholder at its end. The end of the folder is where enter
+			// goes, so the placeholder is cut at its start.
+			in.Placeholder = cutStart(b.folderOfCursor(), w)
+		}
 		left = append(left, in.View())
 		if b.going && b.goErr != "" {
 			left = append(left, b.goErr)

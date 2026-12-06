@@ -481,6 +481,53 @@ func TestGoToPlaceholderNarrowShowsEnd(t *testing.T) {
 	finish(t, tm, keyQ)
 }
 
+func TestGoToPlaceholderFollowsList(t *testing.T) {
+	release := make(chan struct{})
+	c := browseClient([]string{"secret"}, func(_ context.Context, _, path string) ([]string, error) {
+		if path == "" {
+			<-release
+			return []string{"app/"}, nil
+		}
+		return nil, nil
+	})
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	goTo(tm, "secret/old/")
+	tm.Send(enter)
+	f.waitFor(t, ">   ▾ old/")
+	tm.Send(keyK)
+	tm.Send(enter) // the LIST of secret/ waits
+	f.waitFor(t, "loading")
+	tm.Send(keyJ) // loading row
+	tm.Send(keyJ) // old/
+	f.waitFor(t, ">   ▾ old/")
+	tm.Send(keyG)
+	f.waitForPlain(t, "go to: secret/old/")
+	close(release) // the LIST removes old/
+	f.waitFor(t, "app/")
+	f.waitUntil(t, "with the placeholder secret/", func(frame string) bool {
+		p := plain(frame)
+		return strings.Contains(p, "go to: secret/") && !strings.Contains(p, "old/")
+	})
+	tm.Send(enter)
+	f.waitFor(t, "> ▾ secret/")
+	finish(t, tm, keyQ)
+	if got := c.listCalls(); !slices.Equal(got, []string{"secret/old/", "secret/"}) {
+		t.Errorf("listCalls = %q; want [secret/old/ secret/]", got)
+	}
+}
+
+func TestFilterHasNoPlaceholder(t *testing.T) {
+	_, tm, f, done := openApp(t)
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
+	f.waitFor(t, "enter keep")
+	if p := plain(f.current()); strings.Contains(p, "/secret/app/") {
+		t.Errorf("the filter shows the folder as placeholder:\n%s", p)
+	}
+	tm.Send(keyEsc)
+	done()
+}
+
 func TestGoToEmptyNoRows(t *testing.T) {
 	_, tm, f, done := openApp(t)
 	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
