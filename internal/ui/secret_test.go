@@ -583,3 +583,16 @@ func TestSecretHideAfterSleep(t *testing.T) {
 	f.waitGone(t, "VAL-PASS-2")
 	finish(t, tm, keyQ)
 }
+
+func TestTreeMarkerInKeyFocus(t *testing.T) {
+	_, tm, f := openSecret(t, secrets(map[string]bao.Secret{"app/db": dbSecret}))
+	f.waitFor(t, "version 1")
+	// A tree row starts after the left border. The key row of the right panel keeps "> ".
+	f.waitFor(t, "│· ")
+	if strings.Contains(f.current(), "│> ") {
+		t.Errorf("the tree row has \"> \" in key focus:\n%s", f.current())
+	}
+	tm.Send(keyH)
+	f.waitFor(t, "│> ")
+	finish(t, tm, keyQ)
+}

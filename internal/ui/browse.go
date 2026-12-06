@@ -506,7 +506,7 @@ func (b browse) view(width, height int) string {
 	}
 	top := max(min(b.offset, b.cursor), b.cursor-inner+1, 0)
 	for i := top; i < len(rows) && i < top+inner; i++ {
-		left = append(left, rowLine(rows[i], i == b.cursor))
+		left = append(left, rowLine(rows[i], i == b.cursor, b.focus))
 	}
 	if b.cursor < len(rows) {
 		path, detail = selected(rows, b.cursor)
@@ -565,9 +565,14 @@ func cut(s string, width int) string {
 }
 
 // rowLine is the text of a tree row: the cursor marker, the indent, the open marker and the name.
-func rowLine(r row, cursor bool) string {
+// The cursor marker is "· " while the keys have focus, so that only the panel with the focus shows
+// "> ".
+func rowLine(r row, cursor bool, f focus) string {
 	cur := "  "
-	if cursor {
+	switch {
+	case cursor && f == keysFocus:
+		cur = "· "
+	case cursor:
 		cur = "> "
 	}
 	indent := strings.Repeat("  ", r.depth)
