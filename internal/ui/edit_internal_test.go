@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -185,19 +186,59 @@ func TestReloginClearsQuestion(t *testing.T) {
 	}
 }
 
-// TestCheckDeniedWhileSaving checks that a Denied check read does not drop the view while a save
-// runs: the result of the save decides.
-func TestCheckDeniedWhileSaving(t *testing.T) {
-	v := viewOf(map[string]any{"k": "old"}).startEdit()
-	v.staged = map[string]any{"k": "new"}
-	v.saving = true
-	v = v.checked(bao.Secret{}, &bao.Error{Kind: bao.Denied, Status: 403})
-	if !v.saving || !v.editing || v.errText != "" {
-		t.Fatal("the check read dropped the view of a running save")
+// readStub is a bao.Client whose Read gives s. Other methods are not used.
+type readStub struct {
+	bao.Client
+	s bao.Secret
+}
+
+func (r readStub) Read(context.Context, string, string) (bao.Secret, error) { return r.s, nil }
+
+// savingBrowse is browse in key focus with a save that runs.
+func savingBrowse(read bao.Secret) browse {
+	b := browse{
+		client: readStub{s: read}, ctx: context.Background(), tree: newTree([]string{"secret"}),
+		focus: keysFocus, sec: viewOf(map[string]any{"k": "old"}).startEdit(), saves: 1,
 	}
-	v = v.saved(2, nil)
-	if v.s.Version != 2 || v.editing {
-		t.Errorf("after the save: version %d, editing %v; want 2, false", v.s.Version, v.editing)
+	b.sec.staged = map[string]any{"k": "new"}
+	b.sec.saving = true
+	return b
+}
+
+// TestReloginWaitsForSave checks that a new login during a save sends the check read only after
+// the save ends, so that the check read sees the result of the save.
+func TestReloginWaitsForSave(t *testing.T) {
+	b, cmd := savingBrowse(bao.Secret{Version: 2, Data: map[string]any{"k": "new"}}).relogin(2)
+	if cmd != nil {
+		t.Fatal("relogin sent the check read while the save runs")
+	}
+	b, cmd = b.update(writeMsg{save: 1, version: 2})
+	if cmd == nil {
+		t.Fatal("no check read after the save")
+	}
+	msg, ok := cmd().(readMsg)
+	if !ok || !msg.check {
+		t.Fatalf("the command after the save gives %T; want a check readMsg", msg)
+	}
+	b, _ = b.update(msg)
+	if b.sec.s.Version != 2 || b.sec.editing {
+		t.Errorf("version %d, editing %v after the check read; want 2, false", b.sec.s.Version, b.sec.editing)
+	}
+}
+
+// TestOldTokenDeniedSave checks that a save of the old token that gets Denied after a new login
+// does not say that the new token cannot write, and does not check the new token again.
+func TestOldTokenDeniedSave(t *testing.T) {
+	b, _ := savingBrowse(bao.Secret{Version: 1, Data: map[string]any{"k": "old"}}).relogin(2)
+	b, cmd := b.update(writeMsg{save: 1, err: &bao.Error{Kind: bao.Denied, Status: 403}})
+	if b.sec.saveErr != oldTokenSaveText {
+		t.Errorf("save text %q; want %q", b.sec.saveErr, oldTokenSaveText)
+	}
+	if cmd == nil {
+		t.Fatal("no check read after the save")
+	}
+	if _, ok := cmd().(readMsg); !ok {
+		t.Error("the command after the save is not the check read")
 	}
 }
 

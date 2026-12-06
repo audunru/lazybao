@@ -57,7 +57,10 @@ type browse struct {
 	seq   int
 	// saves counts the saves, so that the result of an earlier save is dropped.
 	saves int
-	width int // the width of the browse area
+	// checkAfterSave is true when a new login came during a save: the check read of the new login
+	// waits for the result of the save.
+	checkAfterSave bool
+	width          int // the width of the browse area
 	// clock and hideAfter are for the idle hide of the shown values.
 	clock     clock
 	hideAfter time.Duration
@@ -177,9 +180,19 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 			return b, nil
 		}
 		b.sec = b.sec.saved(msg.version, msg.err).scroll(b.secretSize())
-		// Denied can be a dead token: the model checks it.
 		var be *bao.Error
-		if errors.As(msg.err, &be) && be.Kind == bao.Denied {
+		denied := errors.As(msg.err, &be) && be.Kind == bao.Denied
+		if b.checkAfterSave {
+			// A new login came during the save: the save had the old token, and the new token
+			// was checked at the login. The check read comes now, after the save.
+			b.checkAfterSave = false
+			if denied {
+				b.sec.saveErr = oldTokenSaveText
+			}
+			return b, b.checkRead()
+		}
+		// Denied can be a dead token: the model checks it.
+		if denied {
 			return b, func() tea.Msg { return recheckMsg{} }
 		}
 	case idleMsg:
@@ -354,7 +367,8 @@ func (b browse) open(mount, path string) (browse, tea.Cmd) {
 // The text of a Denied save goes: it is about the old token. A conflict stays. The values hide,
 // because the idle timer of the old login is dropped. An open question closes: it was asked before
 // the new login. A LIST that ran is dropped too (its result has the old gen), so its folder is not
-// loaded again: enter lists it.
+// loaded again: enter lists it. While a save runs, the check read waits for its result (see
+// checkAfterSave), so that it sees the saved version, and so that a failed save is checked too.
 func (b browse) relogin(gen int) (browse, tea.Cmd) {
 	b.gen = gen
 	b.tree.unload()
@@ -364,8 +378,17 @@ func (b browse) relogin(gen int) (browse, tea.Cmd) {
 	}
 	b.sec.waiting, b.sec.ask = false, askNone
 	b.sec = b.sec.hideAll()
-	c, ctx, seq, mount, path := b.client, b.ctx, b.seq, b.sec.mount, b.sec.path
-	return b, func() tea.Msg {
+	if b.sec.saving {
+		b.checkAfterSave = true
+		return b, nil
+	}
+	return b, b.checkRead()
+}
+
+// checkRead reads the open secret again, as the check read after a new login.
+func (b browse) checkRead() tea.Cmd {
+	c, ctx, gen, seq, mount, path := b.client, b.ctx, b.gen, b.seq, b.sec.mount, b.sec.path
+	return func() tea.Msg {
 		s, err := c.Read(ctx, mount, path)
 		return readMsg{gen: gen, seq: seq, s: s, err: err, check: true}
 	}

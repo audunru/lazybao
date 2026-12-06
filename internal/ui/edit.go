@@ -389,8 +389,8 @@ func (v secretView) saved(version int, err error) secretView {
 	return v.stopEdit().hideAll()
 }
 
-// checked gives the view with the result of the check read after a new login. While a save runs,
-// it changes nothing: the result of the save decides. Without an edit, it loads the secret as a
+// checked gives the view with the result of the check read after a new login. The check read
+// comes after a save that ran (browse.checkAfterSave). Without an edit, it loads the secret as a
 // read does, so that a later edit starts from the latest version. In edit mode it does not call
 // loaded: the staged data and the version that the user read stay, so that a save uses the cas of
 // that version. A newer version gives a note. A 404 is no token problem (somebody deleted the
@@ -400,9 +400,6 @@ func (v secretView) saved(version int, err error) secretView {
 func (v secretView) checked(s bao.Secret, err error) secretView {
 	var be *bao.Error
 	switch {
-	case v.saving:
-		// A save runs: its result decides. A write that worked must not show as lost changes.
-		return v
 	case !v.editing:
 		n := newSecretView(v.mount, v.path).loaded(s, err)
 		n.readOnly = v.readOnly
