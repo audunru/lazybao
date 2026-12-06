@@ -262,6 +262,18 @@ func TestHideAfterFlag(t *testing.T) {
 	}
 }
 
+func TestHideAfterFlagValid(t *testing.T) {
+	in, out := openDevNull(t), openDevNull(t)
+	fakeTerminals(t, out)
+	var errOut bytes.Buffer
+	if code := run([]string{"--hide-after", "1m"}, in, out, &errOut); code == 2 {
+		t.Fatalf("exit code = %d, want not 2", code)
+	}
+	if strings.Contains(errOut.String(), "--hide-after") {
+		t.Errorf("stderr = %q, want no --hide-after", errOut.String())
+	}
+}
+
 func TestHelpListsHideAfter(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := run([]string{"--help"}, os.Stdin, &out, &errOut); code != 0 {
