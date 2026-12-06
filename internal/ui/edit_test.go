@@ -258,7 +258,7 @@ func TestEditRefusesCRLF(t *testing.T) {
 	tm.Send(keyE)
 	f.waitFor(t, "· edit")
 	tm.Send(enter)
-	f.waitFor(t, "cannot edit k: the editor would change its tabs or line breaks")
+	f.waitFor(t, "cannot edit k: the editor would change characters in it")
 	if strings.Contains(f.current(), "edit k\n") || strings.Contains(f.current(), "ctrl+d stage") {
 		t.Error("the editor opened")
 	}

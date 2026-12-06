@@ -151,8 +151,9 @@ token cannot read the secret, the staged changes are lost, and lazybao names the
 
 `--read-only` blocks all writes. `e` then shows a note and does not start edit mode.
 
-Known limitation: you cannot edit a string value with a tab, a carriage return or another control
-character in this version. The editor would change it. lazybao shows a note and opens no editor.
+Known limitation: you cannot edit a string value with a tab, a carriage return, another control
+character or the replacement character U+FFFD in this version. The editor would change it. lazybao
+shows a note and opens no editor.
 
 ## License
 

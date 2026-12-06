@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textarea"
@@ -167,9 +168,9 @@ func (v secretView) editorOpen() bool { return v.ed != nil }
 // text input; a string with "\n" and every other value open a text area. A value that is not a
 // string shows as the indented JSON of valueText.
 //
-// Deviation from the web UI: a string with a control character other than "\n" opens no editor.
-// The bubbles editors change a tab to spaces and "\r" to "\n", so a save would write a changed
-// value that the save question cannot show.
+// Deviation from the web UI: a string with a control character other than "\n", or with U+FFFD,
+// opens no editor. The bubbles editors change a tab to spaces and "\r" to "\n", and drop U+FFFD,
+// so a save would write a changed value that the save question cannot show.
 func (v secretView) openEditor() secretView {
 	k := v.keys[v.cursor]
 	text, err := valueText(v.staged[k])
@@ -178,8 +179,8 @@ func (v secretView) openEditor() secretView {
 		return v
 	}
 	_, isString := v.staged[k].(string)
-	if isString && strings.ContainsFunc(text, func(r rune) bool { return r != '\n' && unicode.IsControl(r) }) {
-		v.note = "cannot edit " + cutMiddle(clean(k), keyMax) + ": the editor would change its tabs or line breaks"
+	if isString && strings.ContainsFunc(text, editorChanges) {
+		v.note = "cannot edit " + cutMiddle(clean(k), keyMax) + ": the editor would change characters in it"
 		return v
 	}
 	e := &editor{key: k, json: !isString}
@@ -195,6 +196,12 @@ func (v secretView) openEditor() secretView {
 	e.start = e.text()
 	v.ed = e
 	return v
+}
+
+// editorChanges reports whether the bubbles editors change r: they keep "\n", change "\r" and a
+// tab, and drop the other control characters and U+FFFD (internal/runeutil of bubbles).
+func editorChanges(r rune) bool {
+	return r == utf8.RuneError || r != '\n' && unicode.IsControl(r)
 }
 
 // editorKey handles a key while the editor is open. Each change makes a new editor, so that a
@@ -385,10 +392,13 @@ func (v secretView) saved(version int, err error) secretView {
 // loaded: the staged data and the version that the user read stay, so that a save uses the cas of
 // that version. A newer version gives a note. When the new token cannot read the secret (Denied or
 // 404), edit mode ends and the changes go. Other errors keep the view: the save shows the error if
-// it stays.
+// it stays. While a save runs, the check read changes nothing.
 func (v secretView) checked(s bao.Secret, err error) secretView {
 	var be *bao.Error
 	switch {
+	case v.saving:
+		// A save runs: its result decides. A write that worked must not show as lost changes.
+		return v
 	case err == nil && s.Version > v.s.Version:
 		v.note = "version " + strconv.Itoa(s.Version) + " is the latest; a save will be refused"
 	case errors.As(err, &be) && (be.Kind == bao.Denied || be.Status == 404):

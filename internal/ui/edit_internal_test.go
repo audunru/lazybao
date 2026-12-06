@@ -119,13 +119,13 @@ func TestLateSaveCheckOnLoginIgnored(t *testing.T) {
 // TestEditRefusesControlCharacters checks that a string with a control character other than "\n"
 // opens no editor: the editor would change it.
 func TestEditRefusesControlCharacters(t *testing.T) {
-	for _, val := range []string{"a\r\nb", "a\tb", "a\rb", "a\x1bb"} {
+	for _, val := range []string{"a\r\nb", "a\tb", "a\rb", "a\x1bb", "a\uFFFDb"} {
 		v := viewOf(map[string]any{"k": val}).startEdit()
 		v = send(t, v, press("enter"))
 		if v.editorOpen() {
 			t.Errorf("value %q: the editor opened", val)
 		}
-		if want := "cannot edit k: the editor would change its tabs or line breaks"; v.note != want {
+		if want := "cannot edit k: the editor would change characters in it"; v.note != want {
 			t.Errorf("value %q: note %q; want %q", val, v.note, want)
 		}
 		if keys := v.stagedKeys(); len(keys) != 0 {
@@ -182,5 +182,21 @@ func TestReloginClearsQuestion(t *testing.T) {
 	b.sec.ask = askQuit
 	if b, _ = b.relogin(2); b.sec.ask != askNone {
 		t.Error("relogin kept the open question")
+	}
+}
+
+// TestCheckDeniedWhileSaving checks that a Denied check read does not drop the view while a save
+// runs: the result of the save decides.
+func TestCheckDeniedWhileSaving(t *testing.T) {
+	v := viewOf(map[string]any{"k": "old"}).startEdit()
+	v.staged = map[string]any{"k": "new"}
+	v.saving = true
+	v = v.checked(bao.Secret{}, &bao.Error{Kind: bao.Denied, Status: 403})
+	if !v.saving || !v.editing || v.errText != "" {
+		t.Fatal("the check read dropped the view of a running save")
+	}
+	v = v.saved(2, nil)
+	if v.s.Version != 2 || v.editing {
+		t.Errorf("after the save: version %d, editing %v; want 2, false", v.s.Version, v.editing)
 	}
 }
