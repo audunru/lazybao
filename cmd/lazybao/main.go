@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
@@ -31,6 +32,7 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 	version := fs.Bool("version", false, "print the version and exit")
 	var mounts []string
 	fs.Func("mount", "a KV v2 mount to show (repeatable); lazybao then does not list the mounts", parseMount(&mounts))
+	hideAfter := fs.Duration("hide-after", 30*time.Second, "hide shown values after this idle time")
 	err := fs.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
 		fs.SetOutput(stdout)
@@ -40,6 +42,10 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	if err != nil {
 		_, _ = stderr.Write(parseOut.Bytes())
+		return 2
+	}
+	if *hideAfter <= 0 {
+		_, _ = fmt.Fprintln(stderr, "lazybao: --hide-after must be more than 0")
 		return 2
 	}
 	if fs.NArg() > 0 {
@@ -64,7 +70,7 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "lazybao: the connection settings are not valid")
 		return 1
 	}
-	final, err := newProgram(ui.Safe(ui.New(client, ui.Options{Mounts: mounts})), stdin, stdout).Run()
+	final, err := newProgram(ui.Safe(ui.New(client, ui.Options{Mounts: mounts, HideAfter: *hideAfter})), stdin, stdout).Run()
 	return exitCode(final, err, stderr)
 }
 

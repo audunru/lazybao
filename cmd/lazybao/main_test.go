@@ -245,3 +245,48 @@ func TestHelpListsMount(t *testing.T) {
 		t.Errorf("stdout = %q, want it to contain -mount", out.String())
 	}
 }
+
+func TestHideAfterFlag(t *testing.T) {
+	for _, v := range []string{"0s", "-1s"} {
+		var out, errOut bytes.Buffer
+		if code := run([]string{"--hide-after", v}, os.Stdin, &out, &errOut); code != 2 {
+			t.Fatalf("%q: exit code = %d, want 2", v, code)
+		}
+		if !strings.Contains(errOut.String(), "--hide-after") {
+			t.Errorf("%q: stderr = %q, want it to contain --hide-after", v, errOut.String())
+		}
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"--hide-after", "x"}, os.Stdin, &out, &errOut); code != 2 {
+		t.Fatalf("x: exit code = %d, want 2", code)
+	}
+}
+
+func TestHideAfterFlagValid(t *testing.T) {
+	// The program may start the client from the environment: send nothing to a real server.
+	t.Setenv("BAO_ADDR", "http://127.0.0.1:1")
+	for _, name := range []string{"BAO_TOKEN", "VAULT_ADDR", "VAULT_TOKEN"} {
+		t.Setenv(name, "")
+	}
+	in, out := openDevNull(t), openDevNull(t)
+	fakeTerminals(t, out)
+	var errOut bytes.Buffer
+	if code := run([]string{"--hide-after", "1m"}, in, out, &errOut); code == 2 {
+		t.Fatalf("exit code = %d, want not 2", code)
+	}
+	if strings.Contains(errOut.String(), "--hide-after") {
+		t.Errorf("stderr = %q, want no --hide-after", errOut.String())
+	}
+}
+
+func TestHelpListsHideAfter(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"--help"}, os.Stdin, &out, &errOut); code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	for _, want := range []string{"-hide-after", "(default 30s)"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("stdout = %q, want it to contain %q", out.String(), want)
+		}
+	}
+}

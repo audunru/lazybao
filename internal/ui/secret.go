@@ -1,0 +1,276 @@
+package ui
+
+import (
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"github.com/audunru/lazybao/internal/bao"
+)
+
+// focus says which panel gets the keys.
+type focus int
+
+const (
+	treeFocus focus = iota // the tree on the left
+	keysFocus              // the keys of the secret on the right
+)
+
+// readMsg is the result of Read. gen is the login, seq the read number of browse.
+type readMsg struct {
+	gen, seq int
+	s        bao.Secret
+	err      error
+}
+
+// keyMax is the most cells that the key column takes. A longer key name is cut in the middle.
+const keyMax = 24
+
+// valueIndent is the indent of a value that goes on the lines under its key.
+const valueIndent = "      "
+
+// secretView is the right panel in key focus: the current version of one secret.
+type secretView struct {
+	mount, path string
+	loading     bool
+	errText     string // the text of a failed read
+	s           bao.Secret
+	keys        []string // the keys of s.Data, sorted
+	shown       []bool   // shown[i] is true when the value of keys[i] is shown
+	cursor      int
+	top         int // the first visible line of the key list
+	// idleAt is when the shown values hide: HideAfter after the last key. waiting is true while
+	// the one idle timer of this view waits.
+	idleAt  time.Time
+	waiting bool
+	note    string // the help line after y, until the next key
+}
+
+// newSecretView is the view of mount/path while it loads.
+func newSecretView(mount, path string) secretView {
+	return secretView{mount: mount, path: path, loading: true}
+}
+
+// loaded gives the view with the result of the read. All values are hidden.
+func (v secretView) loaded(s bao.Secret, err error) secretView {
+	v.loading = false
+	if err != nil {
+		v.errText = readError(err)
+		return v
+	}
+	v.s = s
+	v.keys = make([]string, 0, len(s.Data))
+	for k := range s.Data {
+		v.keys = append(v.keys, k)
+	}
+	slices.Sort(v.keys)
+	v.shown = make([]bool, len(v.keys))
+	return v
+}
+
+// key handles a key in key focus. Back and quit are handled by browse and the model.
+func (v secretView) key(msg tea.KeyPressMsg) (secretView, tea.Cmd) {
+	v.note = ""
+	if len(v.keys) == 0 || v.s.Deleted || v.s.Destroyed {
+		return v, nil
+	}
+	switch msg.String() {
+	case "j", "down":
+		v.cursor = min(v.cursor+1, len(v.keys)-1)
+	case "k", "up":
+		v.cursor = max(v.cursor-1, 0)
+	case "enter":
+		v.shown = slices.Clone(v.shown)
+		v.shown[v.cursor] = !v.shown[v.cursor]
+	case "a":
+		// When a value is hidden, show all; else hide all.
+		all := slices.Contains(v.shown, false)
+		v.shown = make([]bool, len(v.keys))
+		for i := range v.shown {
+			v.shown[i] = all
+		}
+	case "y":
+		// Copy works on a hidden value and does not show it. The text is raw: OSC 52 is base64.
+		k := cutMiddle(clean(v.keys[v.cursor]), keyMax)
+		text, err := valueText(v.s.Data[v.keys[v.cursor]])
+		if err != nil {
+			v.note = "cannot copy " + k
+			return v, nil
+		}
+		// The terminal can ignore OSC 52 (tmux with its default set-clipboard, macOS Terminal),
+		// and lazybao cannot know it. So the note does not say that the copy worked.
+		v.note = "sent " + k + " to the clipboard"
+		return v, tea.SetClipboard(text)
+	}
+	return v, nil
+}
+
+// anyShown reports whether a value is shown.
+func (v secretView) anyShown() bool { return slices.Contains(v.shown, true) }
+
+// hideAll gives the view with all values hidden.
+func (v secretView) hideAll() secretView {
+	v.shown = make([]bool, len(v.keys))
+	return v
+}
+
+// help is the help line in key focus.
+func (v secretView) help() string {
+	if v.note != "" {
+		return v.note
+	}
+	if v.loading || v.errText != "" || v.s.Destroyed || v.s.Deleted || len(v.keys) == 0 {
+		return "h back · q quit"
+	}
+	return "enter show · a show all · y copy · h back · q quit"
+}
+
+// scroll moves top so that the cursor key is visible in a panel of width × height.
+func (v secretView) scroll(width, height int) secretView {
+	head, body, first, last := v.lines(width)
+	v.top = fit(v.top, first, last, max(height-len(head), 1), len(body))
+	return v
+}
+
+// view renders the inside of the right panel in width × height.
+func (v secretView) view(width, height int) string {
+	head, body, first, last := v.lines(width)
+	h := max(height-len(head), 1)
+	top := fit(v.top, first, last, h, len(body))
+	body = body[min(top, len(body)):]
+	out := append(head, body[:min(h, len(body))]...)
+	return strings.Join(out[:min(height, len(out))], "\n")
+}
+
+// fit gives the first visible line of a list of n lines in a window of h lines, so that the lines
+// first to last are visible. When they do not fit, first wins.
+func fit(top, first, last, h, n int) int {
+	top = min(top, max(n-h, 0))
+	top = max(top, last-h+1)
+	return max(min(top, first), 0)
+}
+
+// lines gives the lines of the panel at width: the head (path, version and messages), the key
+// list, and the first and last line of the cursor key in the key list. The head does not scroll.
+func (v secretView) lines(width int) (head, body []string, first, last int) {
+	head = wrap(clean(v.mount+"/"+v.path), width)
+	version := "version " + strconv.Itoa(v.s.Version)
+	switch {
+	case v.loading:
+		return append(head, "", "loading…"), nil, 0, 0
+	case v.errText != "":
+		return append(head, append([]string{""}, wrap(v.errText, width)...)...), nil, 0, 0
+	case v.s.Destroyed:
+		return append(head, wrap(version+" is destroyed", width)...), nil, 0, 0
+	case v.s.Deleted:
+		return append(head, wrap(version+" is deleted", width)...), nil, 0, 0
+	}
+	head = append(head, wrap(version, width)...)
+	head = append(head, "")
+	if len(v.keys) == 0 {
+		return append(head, "no keys"), nil, 0, 0
+	}
+	names := make([]string, len(v.keys))
+	col := 0
+	for i, k := range v.keys {
+		names[i] = cutMiddle(clean(k), keyMax)
+		col = max(col, lipgloss.Width(names[i]))
+	}
+	for i, name := range names {
+		if i == v.cursor {
+			first = len(body)
+		}
+		cur := "  "
+		if i == v.cursor {
+			cur = "> "
+		}
+		line := cur + name
+		val, below := v.value(i)
+		if !below {
+			line += strings.Repeat(" ", col-lipgloss.Width(name)) + "  " + val
+		}
+		body = append(body, wrap(line, width)...)
+		if below {
+			for l := range strings.SplitSeq(val, "\n") {
+				for _, w := range wrap(l, width-len(valueIndent)) {
+					body = append(body, valueIndent+w)
+				}
+			}
+		}
+		if i == v.cursor {
+			last = len(body) - 1
+		}
+	}
+	return head, body, first, last
+}
+
+// value gives the text of the value of keys[i] as the panel shows it, and whether it goes on the
+// lines under the key: a shown value with more than one line.
+//
+// Deviation from the web UI: the web UI shows a secret with a value that is not a string only in
+// its JSON view. Here each key keeps its own row, with that value as indented JSON, because the
+// mask is per key: no value shows before the user shows it.
+func (v secretView) value(i int) (text string, below bool) {
+	if !v.shown[i] {
+		return mask, false
+	}
+	raw, err := valueText(v.s.Data[v.keys[i]])
+	if err != nil {
+		return "cannot show this value", false
+	}
+	text = cleanValue(raw)
+	return text, strings.Contains(text, "\n")
+}
+
+// wrap breaks s into lines of at most width cells. It gives one line for an empty s.
+func wrap(s string, width int) []string {
+	width = max(width, 1)
+	var out []string
+	var b strings.Builder
+	n := 0
+	for _, r := range s {
+		w := lipgloss.Width(string(r))
+		if n+w > width && n > 0 {
+			out = append(out, b.String())
+			b.Reset()
+			n = 0
+		}
+		b.WriteRune(r)
+		n += w
+	}
+	return append(out, b.String())
+}
+
+// cutMiddle shortens s to width cells with "…" in the middle. The start and the end of a long key
+// name stay visible, so two keys with the same start still look different.
+func cutMiddle(s string, width int) string {
+	if lipgloss.Width(s) <= width {
+		return s
+	}
+	runes := []rune(s)
+	var head []rune
+	used := 0
+	for _, r := range runes {
+		w := lipgloss.Width(string(r))
+		if used+w > width/2 {
+			break
+		}
+		head = append(head, r)
+		used += w
+	}
+	left := width - 1 - used
+	i := len(runes)
+	for i > len(head) {
+		w := lipgloss.Width(string(runes[i-1]))
+		if w > left {
+			break
+		}
+		left -= w
+		i--
+	}
+	return string(head) + "…" + string(runes[i:])
+}

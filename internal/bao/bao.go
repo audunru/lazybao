@@ -4,6 +4,7 @@ package bao
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"time"
@@ -27,6 +28,17 @@ type Client interface {
 	// List returns the keys at <mount>/metadata/<path>. path is "" or ends in "/". A key that
 	// ends in "/" is a folder. A path with no keys gives nil, nil.
 	List(ctx context.Context, mount, path string) ([]string, error)
+	// Read returns the current version of the secret at <mount>/data/<path>. A deleted or
+	// destroyed version is not an error: Secret says which it is.
+	Read(ctx context.Context, mount, path string) (Secret, error)
+}
+
+// Secret is a version of a KV v2 secret.
+type Secret struct {
+	Version   int
+	Data      map[string]any // nil when the version is deleted or destroyed
+	Deleted   bool           // data is null and metadata.deletion_time is set
+	Destroyed bool           // data is null and metadata.destroyed is true
 }
 
 // TokenInfo holds the facts about a token that the status line shows. It never holds the token.
@@ -165,4 +177,40 @@ func (c *client) List(ctx context.Context, mount, path string) ([]string, error)
 		keys = append(keys, key)
 	}
 	return keys, nil
+}
+
+func (c *client) Read(ctx context.Context, mount, path string) (Secret, error) {
+	const op = "read the secret"
+	s, err := c.api.Logical().ReadWithContext(ctx, mount+"/data/"+path)
+	if err != nil {
+		return Secret{}, classify(ctx, c.api, op, err)
+	}
+	if s == nil {
+		return Secret{}, &Error{Kind: Other, Op: op, Status: 404}
+	}
+	meta, ok := s.Data["metadata"].(map[string]any)
+	if !ok {
+		return Secret{}, &Error{Kind: Other, Op: op}
+	}
+	version, ok := meta["version"].(json.Number)
+	if !ok {
+		return Secret{}, &Error{Kind: Other, Op: op}
+	}
+	n, err := version.Int64()
+	if err != nil {
+		return Secret{}, &Error{Kind: Other, Op: op}
+	}
+	out := Secret{Version: int(n)}
+	switch data := s.Data["data"].(type) {
+	case map[string]any:
+		out.Data = data
+	case nil:
+		deletedAt, _ := meta["deletion_time"].(string)
+		destroyed, _ := meta["destroyed"].(bool)
+		out.Deleted = deletedAt != ""
+		out.Destroyed = destroyed
+	default:
+		return Secret{}, &Error{Kind: Other, Op: op}
+	}
+	return out, nil
 }

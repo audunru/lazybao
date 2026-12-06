@@ -3,7 +3,8 @@
 A terminal UI for OpenBao KV v2 secrets. It is modelled on the OpenBao web UI.
 
 **Status: Not ready for use.** The program connects to OpenBao and logs in with a token. It
-can browse the paths. It cannot show secrets yet. There is no release yet.
+can browse the paths and show the current version of a secret. It cannot change secrets yet.
+There is no release yet.
 
 ## Build from source
 
@@ -40,12 +41,34 @@ than once. lazybao then shows only these mounts and does not list them.
 | Key | Action |
 |---|---|
 | `j`/`k`, `↓`/`↑` | move the cursor |
-| `enter`, `l`, `→` | open a mount or folder |
+| `enter`, `l`, `→` | open a mount, folder or secret |
 | `h`, `←` | close a mount or folder, or move to the parent |
 | `/` | filter the visible rows by name |
 | `g` | go to a path that you type |
 | `esc` | cancel the input, or clear the filter |
 | `q`, `ctrl+c` | quit. While an input has focus, `q` types a `q`: use `ctrl+c` to quit |
+
+## View
+
+`enter` on a secret opens its current version on the right. The values are hidden until you
+show them.
+
+| Key | Action |
+|---|---|
+| `j`/`k`, `↓`/`↑` | move the cursor |
+| `enter` | show or hide the value at the cursor |
+| `a` | show all values; when all are shown, hide all |
+| `y` | copy the value at the cursor to the clipboard (OSC 52, see below) |
+| `h`, `←`, `esc` | back to the tree. The values are hidden and dropped |
+| `q`, `ctrl+c` | quit |
+
+Shown values hide after 30 s with no key press. `--hide-after` sets that idle time, for example
+`--hide-after 1m`.
+
+`y` sends the value to the terminal with OSC 52, and the terminal puts it in the clipboard. This
+also works over SSH. lazybao cannot see if the terminal accepted it, so it says "sent … to the
+clipboard". Some terminals ignore OSC 52, for example macOS Terminal. In tmux, set
+`set -g set-clipboard on`. lazybao does not clear the clipboard.
 
 ## License
 

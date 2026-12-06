@@ -3,6 +3,7 @@ package bao
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -326,5 +327,93 @@ func TestListDenied(t *testing.T) {
 	wantKind(t, err, Denied, 403)
 	if strings.Contains(err.Error(), marker) {
 		t.Errorf("error text holds the body: %v", err)
+	}
+}
+
+func TestReadSecret(t *testing.T) {
+	c, paths := listClient(t, reply(200, "application/json", `{"data":{"data":{"a":"x","n":314159.265358,`+
+		`"o":{"k":"v"}},"metadata":{"version":3,"deletion_time":"","destroyed":false}}}`))
+	s, err := c.Read(context.Background(), "secret", "a/b")
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if p := *paths; len(p) != 1 || p[0] != "/v1/secret/data/a/b" {
+		t.Errorf("paths = %v", p)
+	}
+	if s.Version != 3 || s.Deleted || s.Destroyed {
+		t.Errorf("Version, Deleted, Destroyed = %d, %v, %v", s.Version, s.Deleted, s.Destroyed)
+	}
+	if s.Data["a"] != "x" {
+		t.Errorf("Data[a] = %v", s.Data["a"])
+	}
+	if got := fmt.Sprint(s.Data["n"]); got != "314159.265358" {
+		t.Errorf("Data[n] = %s", got)
+	}
+	if _, ok := s.Data["o"].(map[string]any); !ok {
+		t.Errorf("Data[o] is %T", s.Data["o"])
+	}
+}
+
+func TestReadFutureDeletionTimeIsLive(t *testing.T) {
+	c, _ := listClient(t, reply(200, "application/json", `{"data":{"data":{"a":"x"},`+
+		`"metadata":{"version":1,"deletion_time":"2099-01-01T00:00:00Z","destroyed":false}}}`))
+	s, err := c.Read(context.Background(), "secret", "a")
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if s.Deleted || s.Data == nil {
+		t.Errorf("Deleted = %v, Data = %v; want live", s.Deleted, s.Data)
+	}
+}
+
+func TestReadDeleted(t *testing.T) {
+	c, _ := listClient(t, reply(404, "application/json", `{"data":{"data":null,"metadata":`+
+		`{"version":2,"deletion_time":"2026-01-01T00:00:00Z","destroyed":false}}}`))
+	s, err := c.Read(context.Background(), "secret", "a")
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if s.Version != 2 || !s.Deleted || s.Destroyed || s.Data != nil {
+		t.Errorf("secret = %+v", s)
+	}
+}
+
+func TestReadDestroyed(t *testing.T) {
+	c, _ := listClient(t, reply(404, "application/json", `{"data":{"data":null,"metadata":`+
+		`{"version":2,"deletion_time":"","destroyed":true}}}`))
+	s, err := c.Read(context.Background(), "secret", "a")
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if !s.Destroyed || s.Data != nil {
+		t.Errorf("secret = %+v", s)
+	}
+}
+
+func TestReadNotFound(t *testing.T) {
+	c, _ := listClient(t, reply(404, "application/json", ``))
+	_, err := c.Read(context.Background(), "secret", "a")
+	wantKind(t, err, Other, 404)
+}
+
+func TestReadDenied(t *testing.T) {
+	c, _ := listClient(t, reply(403, "application/json", `{"errors":["`+marker+`"]}`))
+	_, err := c.Read(context.Background(), "secret", "a")
+	wantKind(t, err, Denied, 403)
+	if strings.Contains(err.Error(), marker) {
+		t.Errorf("error text holds the body: %v", err)
+	}
+}
+
+func TestReadBadShape(t *testing.T) {
+	for name, body := range map[string]string{
+		"no metadata":        `{"data":{"data":"x"}}`,
+		"data of wrong type": `{"data":{"data":"x","metadata":{"version":1,"deletion_time":"","destroyed":false}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _ := listClient(t, reply(200, "application/json", body))
+			_, err := c.Read(context.Background(), "secret", "a")
+			wantKind(t, err, Other, 0)
+		})
 	}
 }

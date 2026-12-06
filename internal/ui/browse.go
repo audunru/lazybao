@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -46,11 +47,20 @@ type browse struct {
 	goTo  textinput.Model
 	going bool
 	goErr string
+	// focus is the panel that gets the keys. sec is the secret of the right panel in key focus;
+	// seq counts its reads, so that the result of an earlier read is dropped.
+	focus focus
+	sec   secretView
+	seq   int
+	width int // the width of the browse area
+	// clock and hideAfter are for the idle hide of the shown values.
+	clock     clock
+	hideAfter time.Duration
 }
 
 // newBrowse makes the browse screen for login gen. With opts.Mounts it makes no request; else the
-// command lists the mounts.
-func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int) (browse, tea.Cmd) {
+// command lists the mounts. clk makes the waits of the idle hide.
+func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int, clk clock) (browse, tea.Cmd) {
 	in := textinput.New()
 	in.Prompt = "/"
 	// As in the token field: no ctrl+v, which reads the clipboard with an external program.
@@ -61,7 +71,10 @@ func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int) (browse
 	st := g.Styles()
 	st.Focused.Prompt, st.Blurred.Prompt = lipgloss.NewStyle(), lipgloss.NewStyle()
 	g.SetStyles(st)
-	b := browse{client: c, ctx: ctx, gen: gen, tree: newTree(opts.Mounts), visible: 1, filter: in, goTo: g}
+	b := browse{
+		client: c, ctx: ctx, gen: gen, tree: newTree(opts.Mounts), visible: 1, filter: in, goTo: g,
+		clock: clk, hideAfter: opts.HideAfter,
+	}
 	if len(opts.Mounts) > 0 {
 		return b, nil
 	}
@@ -100,7 +113,9 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		// The size of the browse area; the borders of the panels take 2 lines.
 		b.visible = max(msg.Height-2, 1)
+		b.width = msg.Width
 		b.scroll()
+		b.sec = b.sec.scroll(b.secretSize())
 	case mountsMsg:
 		if msg.gen != b.gen {
 			return b, nil
@@ -126,6 +141,27 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 			}
 			b.tree.merge(n, msg.keys)
 		})
+	case readMsg:
+		if msg.gen != b.gen || msg.seq != b.seq || b.focus != keysFocus {
+			return b, nil
+		}
+		b.sec = b.sec.loaded(msg.s, msg.err).scroll(b.secretSize())
+	case idleMsg:
+		if msg.gen != b.gen || msg.seq != b.seq || b.focus != keysFocus {
+			return b, nil
+		}
+		b.sec.waiting = false
+		if !b.sec.anyShown() {
+			return b, nil
+		}
+		// The idle time is not up (a key came after the timer started, or the wait is short):
+		// wait again, at most idleCheck.
+		if left := b.sec.idleAt.Sub(b.clock.now()); left > 0 {
+			b.sec.waiting = true
+			return b, b.clock.after(min(left, idleCheck), msg)
+		}
+		// The focus and the cursor stay.
+		b.sec = b.sec.hideAll().scroll(b.secretSize())
 	case tea.PasteMsg:
 		if b.going {
 			return b.goInput(msg)
@@ -134,6 +170,9 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 			return b.filterInput(msg)
 		}
 	case tea.KeyPressMsg:
+		if b.focus == keysFocus {
+			return b.secretKey(msg)
+		}
 		if b.going {
 			return b.goKey(msg)
 		}
@@ -223,8 +262,11 @@ func (b browse) key(key string) (browse, tea.Cmd) {
 		b.cursor = max(b.cursor-1, 0)
 	case "enter", "l", "right":
 		// An open folder is listed too when it is not loaded (g opened it) or its LIST failed.
-		if r.n == nil || r.n.kind == secretKind {
+		if r.n == nil {
 			return b, nil
+		}
+		if r.n.kind == secretKind {
+			return b.open(r.n)
 		}
 		r.n.open = true
 		if r.n.state == notLoaded || r.n.state == failed {
@@ -247,6 +289,52 @@ func (b browse) key(key string) (browse, tea.Cmd) {
 	}
 	b.scroll()
 	return b, nil
+}
+
+// open starts the read of the secret n and moves the focus to its keys.
+func (b browse) open(n *node) (browse, tea.Cmd) {
+	b.seq++
+	b.focus, b.sec = keysFocus, newSecretView(n.mount, n.path)
+	c, ctx, gen, seq, mount, path := b.client, b.ctx, b.gen, b.seq, n.mount, n.path
+	return b, func() tea.Msg {
+		s, err := c.Read(ctx, mount, path)
+		return readMsg{gen: gen, seq: seq, s: s, err: err}
+	}
+}
+
+// secretKey handles a key in key focus. Back to the tree drops the secret, not only the shown
+// values. q and ctrl+c are handled by the model. While a value is shown, each key moves the end of
+// the idle time. One timer waits at a time, so that keys do not start a timer each.
+func (b browse) secretKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
+	switch msg.String() {
+	case "h", "left", "esc":
+		b.focus, b.sec = treeFocus, secretView{}
+		return b, nil
+	}
+	var cmd tea.Cmd
+	b.sec, cmd = b.sec.key(msg)
+	b.sec = b.sec.scroll(b.secretSize())
+	if b.sec.anyShown() {
+		b.sec.idleAt = b.clock.now().Add(b.hideAfter)
+		if !b.sec.waiting {
+			b.sec.waiting = true
+			cmd = tea.Batch(cmd, b.clock.after(min(b.hideAfter, idleCheck), idleMsg{gen: b.gen, seq: b.seq}))
+		}
+	}
+	return b, cmd
+}
+
+// secretSize is the size of the inside of the right panel: without the borders and the left
+// padding.
+func (b browse) secretSize() (width, height int) {
+	_, rightW := panelWidths(b.width)
+	return rightW - 3, b.visible
+}
+
+// panelWidths gives the widths of the left and the right panel in a browse area of width.
+func panelWidths(width int) (left, right int) {
+	left = max(width/3, 24)
+	return left, max(width-left, 4)
 }
 
 // folderOfCursor is the full path of the folder of the cursor row, for the go-to input.
@@ -388,8 +476,7 @@ func index(rows []row, n *node) int {
 // view renders the two panels in width × height.
 func (b browse) view(width, height int) string {
 	height = max(height, 3)
-	leftW := max(width/3, 24)
-	rightW := max(width-leftW, 4)
+	leftW, rightW := panelWidths(width)
 	inner := height - 2
 	// MaxHeight cuts a right panel with wrapped lines, so that the screen keeps its size.
 	panel := lipgloss.NewStyle().Border(lipgloss.NormalBorder()).Height(height).MaxHeight(height)
@@ -432,6 +519,9 @@ func (b browse) view(width, height int) string {
 		r += "\n\n"
 	}
 	r += splitLong(detail, rightW-3)
+	if b.focus == keysFocus {
+		r = b.sec.view(rightW-3, inner)
+	}
 	return lipgloss.JoinHorizontal(lipgloss.Top,
 		treePanel(title, left, leftW, height), panel.Width(rightW).PaddingLeft(1).Render(r))
 }
