@@ -607,8 +607,10 @@ func (b browse) goEnter() (browse, tea.Cmd) {
 }
 
 // list starts the LIST of n. The result goes to the node with the same mount and path, also when
-// the user closed it.
+// the user closed it. n is no longer typed: the user opened it, so a 404 read under it does not
+// remove it, also when its LIST fails or a new login drops the result.
 func (b browse) list(n *node) tea.Cmd {
+	n.typed = false
 	c, ctx, gen, mount, path := b.client, b.ctx, b.gen, n.mount, n.path
 	return func() tea.Msg {
 		keys, err := c.List(ctx, mount, path)

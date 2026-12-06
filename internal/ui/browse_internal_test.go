@@ -46,3 +46,17 @@ func TestCheckRead404KeepsTypedPath(t *testing.T) {
 		t.Error("the check read removed the typed path")
 	}
 }
+
+func TestDropTypedKeepsFolderListedBeforeRelogin(t *testing.T) {
+	tr := newTree([]string{"secret"})
+	team := tr.ensure("secret", "team/")
+	b := browse{tree: tr}
+	team.state = loading
+	_ = b.list(team) // the LIST of team/ runs
+	b, _ = b.relogin(2)
+	typo := b.tree.ensure("secret", "team/typo")
+	b.tree.dropTyped(typo)
+	if b.tree.find("secret", "team/") == nil {
+		t.Error("team/ is gone; the user opened it, so it can exist")
+	}
+}

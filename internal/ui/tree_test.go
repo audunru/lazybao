@@ -288,17 +288,3 @@ func TestDropTypedKeepsListed(t *testing.T) {
 	}
 	tr.dropTyped(nil)
 }
-
-func TestDropTypedKeepsFolderWithList(t *testing.T) {
-	tr := newTree([]string{"secret"})
-	team := tr.ensure("secret", "team/")
-	team.state, team.errText = failed, "permission denied"
-	typo := tr.ensure("secret", "team/typo")
-	tr.dropTyped(typo)
-	if tr.find("secret", "team/typo") != nil {
-		t.Error("team/typo is still in the tree")
-	}
-	if tr.find("secret", "team/") == nil {
-		t.Error("team/ is gone; a LIST ran for it, so it can exist")
-	}
-}

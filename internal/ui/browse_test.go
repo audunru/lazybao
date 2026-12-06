@@ -805,6 +805,27 @@ func TestGoTo404RemovesTypedPath(t *testing.T) {
 	finish(t, tm, keyQ)
 }
 
+func TestGoTo404KeepsDeniedFolder(t *testing.T) {
+	c := browseClient([]string{"secret"}, deniedList)
+	c.read = func(context.Context, string, string) (bao.Secret, error) { return bao.Secret{}, readError404 }
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	goTo(tm, "secret/team/")
+	tm.Send(enter)
+	f.waitFor(t, "permission denied")
+	goTo(tm, "secret/team/typo")
+	tm.Send(enter)
+	f.waitFor(t, ">       typo")
+	tm.Send(enter)
+	f.waitFor(t, "no secret at this path")
+	tm.Send(keyH)
+	f.waitFor(t, ">   ▾ team/")
+	if strings.Contains(f.current(), "typo") {
+		t.Errorf("typo is still in the tree:\n%s", f.current())
+	}
+	finish(t, tm, keyQ)
+}
+
 func TestGoToDeniedReadKeepsTypedPath(t *testing.T) {
 	c := browseClient([]string{"secret"}, deniedList)
 	c.read = func(context.Context, string, string) (bao.Secret, error) {
