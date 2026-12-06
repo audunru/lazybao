@@ -154,10 +154,11 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 		if !b.sec.anyShown() {
 			return b, nil
 		}
-		// A key came after the timer started: wait for the rest of the idle time.
+		// The idle time is not up (a key came after the timer started, or the wait is short):
+		// wait again, at most idleCheck.
 		if left := b.sec.idleAt.Sub(b.clock.now()); left > 0 {
 			b.sec.waiting = true
-			return b, b.clock.after(left, msg)
+			return b, b.clock.after(min(left, idleCheck), msg)
 		}
 		// The focus and the cursor stay.
 		b.sec = b.sec.hideAll().scroll(b.secretSize())
@@ -317,7 +318,7 @@ func (b browse) secretKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 		b.sec.idleAt = b.clock.now().Add(b.hideAfter)
 		if !b.sec.waiting {
 			b.sec.waiting = true
-			cmd = tea.Batch(cmd, b.clock.after(b.hideAfter, idleMsg{gen: b.gen, seq: b.seq}))
+			cmd = tea.Batch(cmd, b.clock.after(min(b.hideAfter, idleCheck), idleMsg{gen: b.gen, seq: b.seq}))
 		}
 	}
 	return b, cmd

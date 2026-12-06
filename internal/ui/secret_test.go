@@ -567,3 +567,19 @@ func TestSecretLongKeysStayDifferent(t *testing.T) {
 	finish(t, tm, keyQ)
 	noValue(t, f)
 }
+
+// TestSecretHideAfterSleep checks that a value hides within a second after the machine wakes up
+// from a sleep that is longer than the idle time: the timers stop during a sleep, the wall clock
+// does not.
+func TestSecretHideAfterSleep(t *testing.T) {
+	clk, tm, f := openIdle(t, 30*time.Second)
+	f.waitFor(t, "password")
+	tm.Send(enter)
+	f.waitFor(t, "VAL-PASS-2")
+	clk.Advance(5 * time.Second)
+	stillShown(t, f, "before the sleep")
+	clk.Jump(time.Hour)
+	clk.Advance(time.Second)
+	f.waitGone(t, "VAL-PASS-2")
+	finish(t, tm, keyQ)
+}

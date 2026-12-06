@@ -42,6 +42,17 @@ func (c *FakeClock) now() time.Time {
 	return time.Unix(0, 0).Add(c.elapsed)
 }
 
+// Jump moves the fake time by d and releases no wait, as a machine that sleeps: the wall clock
+// moves, and the timers do not.
+func (c *FakeClock) Jump(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.elapsed += d
+	for i := range c.waits {
+		c.waits[i].deadline += d
+	}
+}
+
 // Waits returns the number of commands that wait.
 func (c *FakeClock) Waits() int {
 	c.mu.Lock()
