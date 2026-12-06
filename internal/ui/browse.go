@@ -678,7 +678,11 @@ func (b browse) view(width, height int) string {
 		if b.going {
 			in = b.goTo
 		}
-		in.SetWidth(max(leftW-5-lipgloss.Width(in.Prompt), 1))
+		w := max(leftW-5-lipgloss.Width(in.Prompt), 1)
+		in.SetWidth(w)
+		// The input cuts a long placeholder at its end. The end of the folder is where enter goes,
+		// so the placeholder is cut at its start.
+		in.Placeholder = cutStart(in.Placeholder, w)
 		left = append(left, in.View())
 		if b.going && b.goErr != "" {
 			left = append(left, b.goErr)
@@ -735,6 +739,24 @@ func treePanel(title string, lines []string, width, height int) string {
 	body := lipgloss.NewStyle().Border(lipgloss.NormalBorder(), false, true, true).
 		Width(width).Height(height - 1).MaxHeight(height - 1).Render(strings.Join(lines, "\n"))
 	return head + "\n" + body
+}
+
+// cutStart cuts s at its start to width cells. A cut s starts with "…".
+func cutStart(s string, width int) string {
+	if lipgloss.Width(s) <= width {
+		return s
+	}
+	runes := []rune(s)
+	n, i := 0, len(runes)
+	for i > 0 {
+		w := lipgloss.Width(string(runes[i-1]))
+		if n+w > width-1 {
+			break
+		}
+		n += w
+		i--
+	}
+	return "…" + string(runes[i:])
 }
 
 // cut shortens s to width cells; a cut text ends in "…".

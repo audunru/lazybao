@@ -465,6 +465,22 @@ func TestGoToFullPathFromMount(t *testing.T) {
 	}
 }
 
+func TestGoToPlaceholderNarrowShowsEnd(t *testing.T) {
+	c := browseClient([]string{"secret"}, deniedList)
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	tm.Send(tea.WindowSizeMsg{Width: 60, Height: 15})
+	goTo(tm, "secret/verylongfoldername/another/db")
+	tm.Send(enter)
+	f.waitFor(t, "db")
+	tm.Send(keyG)
+	// The end of the folder is where enter goes: the placeholder is cut at its start.
+	f.waitForPlain(t, "go to: …")
+	f.waitForPlain(t, "another/")
+	tm.Send(keyEsc)
+	finish(t, tm, keyQ)
+}
+
 func TestGoToEmptyNoRows(t *testing.T) {
 	_, tm, f, done := openApp(t)
 	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
