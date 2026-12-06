@@ -200,3 +200,54 @@ func TestCheckDeniedWhileSaving(t *testing.T) {
 		t.Errorf("after the save: version %d, editing %v; want 2, false", v.s.Version, v.editing)
 	}
 }
+
+// TestEditRefusesReplacementInJSON checks that a value that is not a string, with U+FFFD in its
+// JSON text, opens no editor: the editor would drop the character.
+func TestEditRefusesReplacementInJSON(t *testing.T) {
+	v := viewOf(map[string]any{"k": map[string]any{"name": "a�b", "port": json.Number("1")}}).startEdit()
+	v = send(t, v, press("enter"))
+	if v.editorOpen() {
+		t.Error("the editor opened for a JSON value with U+FFFD")
+	}
+	if want := "cannot edit k: the editor would change characters in it"; v.note != want {
+		t.Errorf("note %q; want %q", v.note, want)
+	}
+}
+
+// TestCheck404KeepsChanges checks that a check read that finds no secret keeps the staged changes:
+// somebody deleted the secret, the token is not the problem.
+func TestCheck404KeepsChanges(t *testing.T) {
+	v := viewOf(map[string]any{"k": "old"}).startEdit()
+	v.staged = map[string]any{"k": "new"}
+	v = v.checked(bao.Secret{}, &bao.Error{Kind: bao.Other, Status: 404})
+	if !v.editing || len(v.stagedKeys()) != 1 || v.errText != "" {
+		t.Fatal("a 404 check read dropped the staged changes")
+	}
+	if want := "no secret at this path now; a save will be refused"; v.note != want {
+		t.Errorf("note %q; want %q", v.note, want)
+	}
+}
+
+// TestCheckWithoutEditLoads checks that a check read loads the secret when no edit is open, so that
+// a later edit starts from the latest version.
+func TestCheckWithoutEditLoads(t *testing.T) {
+	v := viewOf(map[string]any{"k": "old"})
+	v = v.checked(bao.Secret{Version: 6, Data: map[string]any{"k": "newer"}}, nil)
+	if v.s.Version != 6 || v.s.Data["k"] != "newer" {
+		t.Errorf("version %d after the check read; want 6 with the new data", v.s.Version)
+	}
+}
+
+// TestReloginKeepsConflict checks that relogin clears only the error of a Denied save: a conflict
+// has nothing to do with the old token.
+func TestReloginKeepsConflict(t *testing.T) {
+	b := browse{tree: newTree([]string{"secret"}), focus: keysFocus, sec: viewOf(map[string]any{"k": "v"})}
+	b.sec.saveErr = saveError(&bao.Error{Kind: bao.Conflict, Status: 400}, 1)
+	if b, _ = b.relogin(2); b.sec.saveErr == "" {
+		t.Error("relogin cleared the conflict text")
+	}
+	b.sec.saveErr = saveError(&bao.Error{Kind: bao.Denied, Status: 403}, 1)
+	if b, _ = b.relogin(3); b.sec.saveErr != "" {
+		t.Error("relogin kept the permission-denied text of the old token")
+	}
+}

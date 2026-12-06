@@ -168,8 +168,9 @@ func (v secretView) editorOpen() bool { return v.ed != nil }
 // text input; a string with "\n" and every other value open a text area. A value that is not a
 // string shows as the indented JSON of valueText.
 //
-// Deviation from the web UI: a string with a control character other than "\n", or with U+FFFD,
-// opens no editor. The bubbles editors change a tab to spaces and "\r" to "\n", and drop U+FFFD,
+// Deviation from the web UI: a value whose text has a control character other than "\n", or
+// U+FFFD, opens no editor. The JSON text of a value that is not a string escapes control
+// characters, but keeps U+FFFD. The bubbles editors change a tab to spaces and "\r" to "\n", and drop U+FFFD,
 // so a save would write a changed value that the save question cannot show.
 func (v secretView) openEditor() secretView {
 	k := v.keys[v.cursor]
@@ -179,7 +180,7 @@ func (v secretView) openEditor() secretView {
 		return v
 	}
 	_, isString := v.staged[k].(string)
-	if isString && strings.ContainsFunc(text, editorChanges) {
+	if strings.ContainsFunc(text, editorChanges) {
 		v.note = "cannot edit " + cutMiddle(clean(k), keyMax) + ": the editor would change characters in it"
 		return v
 	}
@@ -388,20 +389,29 @@ func (v secretView) saved(version int, err error) secretView {
 	return v.stopEdit().hideAll()
 }
 
-// checked gives the view with the result of the check read after a new login. It does not call
+// checked gives the view with the result of the check read after a new login. While a save runs,
+// it changes nothing: the result of the save decides. Without an edit, it loads the secret as a
+// read does, so that a later edit starts from the latest version. In edit mode it does not call
 // loaded: the staged data and the version that the user read stay, so that a save uses the cas of
-// that version. A newer version gives a note. When the new token cannot read the secret (Denied or
-// 404), edit mode ends and the changes go. Other errors keep the view: the save shows the error if
-// it stays. While a save runs, the check read changes nothing.
+// that version. A newer version gives a note. A 404 is no token problem (somebody deleted the
+// secret): the changes stay, so that the user can copy them, and a note says that a save will be
+// refused. Denied ends edit mode, and the changes go: the new token may not see them. Other errors
+// keep the view: the save shows the error if it stays.
 func (v secretView) checked(s bao.Secret, err error) secretView {
 	var be *bao.Error
 	switch {
 	case v.saving:
 		// A save runs: its result decides. A write that worked must not show as lost changes.
 		return v
+	case !v.editing:
+		n := newSecretView(v.mount, v.path).loaded(s, err)
+		n.readOnly = v.readOnly
+		return n
 	case err == nil && s.Version > v.s.Version:
 		v.note = "version " + strconv.Itoa(s.Version) + " is the latest; a save will be refused"
-	case errors.As(err, &be) && (be.Kind == bao.Denied || be.Status == 404):
+	case errors.As(err, &be) && be.Status == 404:
+		v.note = "no secret at this path now; a save will be refused"
+	case errors.As(err, &be) && be.Kind == bao.Denied:
 		lost := v.changedKeys()
 		n := newSecretView(v.mount, v.path).loaded(bao.Secret{}, err)
 		n.readOnly = v.readOnly

@@ -134,6 +134,10 @@ func readError(err error) string {
 	return listError(err)
 }
 
+// deniedSaveText is the text of a save that got Denied. It is about the token of that save, so a
+// new login clears it.
+const deniedSaveText = "permission denied: this token cannot write here"
+
 // saveError returns the text that the secret panel shows when a save fails. version is the
 // version that the user read. It never shows the text of err.
 func saveError(err error, version int) string {
@@ -144,7 +148,7 @@ func saveError(err error, version int) string {
 			return fmt.Sprintf("the secret changed after you read version %d. Your staged changes are kept: "+
 				"copy what you need, then press esc to discard and reload.", version)
 		case bao.Denied:
-			return "permission denied: this token cannot write here"
+			return deniedSaveText
 		}
 	}
 	return "cannot save: " + kindText(err)
