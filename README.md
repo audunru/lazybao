@@ -15,6 +15,30 @@ go build ./cmd/lazybao
 ./lazybao --version
 ```
 
+## Run during development
+
+You need Docker with Compose. `compose.yaml` starts OpenBao in dev mode on `127.0.0.1:18200`.
+The token below is the fixed dev root token from `compose.yaml`. It is not a real secret.
+
+```sh
+# 1. Start OpenBao in dev mode
+docker compose up -d --wait
+
+# 2. Put some test secrets in the dev server (dev mode has a KV v2 mount at secret/)
+docker compose exec -e BAO_ADDR=http://127.0.0.1:8200 -e BAO_TOKEN=lazybao-it-root-795987686fbc openbao \
+  sh -c 'bao kv put secret/app/db user=admin password=hunter2 && bao kv put secret/app/api key=abc123 && bao kv put secret/top note=hello'
+
+# 3. Build and run lazybao
+go build ./cmd/lazybao
+BAO_ADDR=http://127.0.0.1:18200 BAO_TOKEN=lazybao-it-root-795987686fbc ./lazybao
+
+# 4. Stop OpenBao and remove its data
+docker compose down -v
+```
+
+`make integration` uses the same container and removes it at the end. Do not run it while you
+test by hand, because it also removes your test secrets.
+
 ## Connect
 
 lazybao reads the standard client environment variables:
