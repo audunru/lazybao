@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -179,7 +180,7 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 		if b.filtering {
 			return b.filterKey(msg)
 		}
-		return b.key(msg.String())
+		return b.key(msg)
 	}
 	return b, nil
 }
@@ -187,13 +188,13 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 // filterKey handles a key while the filter input has focus. Every key goes to the input, except
 // enter (keep the filter) and esc (clear it).
 func (b browse) filterKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
-	switch msg.String() {
-	case "enter":
+	switch {
+	case key.Matches(msg, keyEnter):
 		b.filtering = false
 		b.filter.Blur()
 		b.scroll()
 		return b, nil
-	case "esc":
+	case key.Matches(msg, keyEsc):
 		b.filtering = false
 		b.filter.Blur()
 		b.keep(b.filter.Reset)
@@ -233,18 +234,18 @@ func firstMatch(rows []row, filter string) int {
 	return 0
 }
 
-func (b browse) key(key string) (browse, tea.Cmd) {
-	switch key {
-	case "/":
+func (b browse) key(msg tea.KeyPressMsg) (browse, tea.Cmd) {
+	switch {
+	case key.Matches(msg, keyFilter):
 		b.filtering = true
 		return b, b.filter.Focus()
-	case "g":
+	case key.Matches(msg, keyGoTo):
 		b.going, b.goErr = true, ""
 		b.goTo.SetValue(b.folderOfCursor())
 		b.goTo.CursorEnd()
 		b.scroll()
 		return b, b.goTo.Focus()
-	case "esc":
+	case key.Matches(msg, keyEsc):
 		if b.filter.Value() != "" {
 			b.keep(b.filter.Reset)
 		}
@@ -255,12 +256,12 @@ func (b browse) key(key string) (browse, tea.Cmd) {
 		return b, nil
 	}
 	r := rows[b.cursor]
-	switch key {
-	case "j", "down":
+	switch {
+	case key.Matches(msg, keyDown):
 		b.cursor = min(b.cursor+1, len(rows)-1)
-	case "k", "up":
+	case key.Matches(msg, keyUp):
 		b.cursor = max(b.cursor-1, 0)
-	case "enter", "l", "right":
+	case key.Matches(msg, keyOpen):
 		// An open folder is listed too when it is not loaded (g opened it) or its LIST failed.
 		if r.n == nil {
 			return b, nil
@@ -273,7 +274,7 @@ func (b browse) key(key string) (browse, tea.Cmd) {
 			r.n.state = loading
 			return b, b.list(r.n)
 		}
-	case "h", "left":
+	case key.Matches(msg, keyClose):
 		if r.n != nil && r.n.kind != secretKind && r.n.open {
 			b.keep(func() { r.n.open = false })
 			return b, nil
@@ -306,8 +307,8 @@ func (b browse) open(n *node) (browse, tea.Cmd) {
 // values. q and ctrl+c are handled by the model. While a value is shown, each key moves the end of
 // the idle time. One timer waits at a time, so that keys do not start a timer each.
 func (b browse) secretKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
-	switch msg.String() {
-	case "h", "left", "esc":
+	switch {
+	case key.Matches(msg, keyBack):
 		b.focus, b.sec = treeFocus, secretView{}
 		return b, nil
 	}
@@ -359,10 +360,10 @@ func (b browse) folderOfCursor() string {
 // goKey handles a key while the go-to input has focus. Every key goes to the input, except enter
 // (go to the path) and esc (close).
 func (b browse) goKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
-	switch msg.String() {
-	case "enter":
+	switch {
+	case key.Matches(msg, keyEnter):
 		return b.goEnter()
-	case "esc":
+	case key.Matches(msg, keyEsc):
 		b.going = false
 		b.goTo.Blur()
 		b.scroll()

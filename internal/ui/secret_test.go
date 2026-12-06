@@ -305,7 +305,7 @@ func TestSecretLateRead(t *testing.T) {
 
 func TestSecretHelpLine(t *testing.T) {
 	_, tm, f := openSecret(t, secrets(map[string]bao.Secret{"app/db": dbSecret}))
-	f.waitFor(t, "enter show · a show all · y copy · h back · q quit")
+	f.waitFor(t, "enter show · a show all · y copy · h back · ? more · q quit")
 	tm.Send(keyH)
 	f.waitFor(t, "j/k move · enter open")
 	finish(t, tm, keyQ)

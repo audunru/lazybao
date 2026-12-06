@@ -44,19 +44,19 @@ func TestCopyCommand(t *testing.T) {
 
 func TestCopyHelpLineAndUnencodable(t *testing.T) {
 	v, _ := viewOf(map[string]any{"a": "x"}).key(press("y"))
-	if got := v.help(); got != "sent a to the clipboard" {
-		t.Errorf("help = %q", got)
+	if got := v.note; got != "sent a to the clipboard" {
+		t.Errorf("note = %q", got)
 	}
 	v, _ = v.key(press("j"))
-	if got := v.help(); got == "sent a to the clipboard" {
-		t.Error("help still has the copy note after the next key")
+	if got := v.note; got == "sent a to the clipboard" {
+		t.Error("the copy note stays after the next key")
 	}
 	v, cmd := viewOf(map[string]any{"a": make(chan int)}).key(press("y"))
 	if cmd != nil {
 		t.Error("an unencodable value gave a command")
 	}
-	if got := v.help(); got != "cannot copy a" {
-		t.Errorf("help = %q", got)
+	if got := v.note; got != "cannot copy a" {
+		t.Errorf("note = %q", got)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/audunru/lazybao/internal/bao"
 )
@@ -200,4 +201,31 @@ func (f *frames) anyContains(s string) bool {
 		}
 	}
 	return false
+}
+
+// maxLineWidth is the width in cells of the widest line of frame.
+func maxLineWidth(frame string) int {
+	w := 0
+	for l := range strings.SplitSeq(frame, "\n") {
+		w = max(w, lipgloss.Width(l))
+	}
+	return w
+}
+
+// waitUntil waits until ok is true for the last frame. what says what ok checks.
+func (f *frames) waitUntil(t *testing.T, what string, ok func(frame string) bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if ok(f.current()) {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("no frame %s; last frame:\n%s", what, f.current())
+}
+
+// lastLine is the last line of frame: the help line.
+func lastLine(frame string) string {
+	return frame[strings.LastIndex(frame, "\n")+1:]
 }
