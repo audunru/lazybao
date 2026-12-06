@@ -53,8 +53,8 @@ lazybao reads the standard client environment variables:
 
 When a `BAO_*` variable is not set, the client also reads the same name with `VAULT_`.
 
-After login, the top line shows the display name of the token, its policies and the time until
-it expires. It never shows the token.
+After login, the top line shows the display name of the token, the time until it expires and its
+policies. It never shows the token.
 
 ## Browse
 
@@ -70,6 +70,7 @@ than once. lazybao then shows only these mounts and does not list them.
 | `/` | filter the visible rows by name |
 | `g` | go to a path that you type |
 | `esc` | cancel the input, or clear the filter |
+| `?` | show or hide all keys. While an input has focus, `?` types a `?` |
 | `q`, `ctrl+c` | quit. While an input has focus, `q` types a `q`: use `ctrl+c` to quit |
 
 ## View
@@ -84,6 +85,7 @@ show them.
 | `a` | show all values; when all are shown, hide all |
 | `y` | copy the value at the cursor to the clipboard (OSC 52, see below) |
 | `h`, `←`, `esc` | back to the tree. The values are hidden and dropped |
+| `?` | show or hide all keys |
 | `q`, `ctrl+c` | quit |
 
 Shown values hide after 30 s with no key press. `--hide-after` sets that idle time, for example
