@@ -365,7 +365,7 @@ func TestHelpLineWhileInputHasFocus(t *testing.T) {
 	tm.Send(keyEsc)
 	f.waitFor(t, "q quit")
 	tm.Send(keyG)
-	f.waitFor(t, "enter ok · esc cancel · ctrl+u erase · ctrl+c quit")
+	f.waitFor(t, "enter ok · tab use folder · esc cancel · ctrl+u erase · ctrl+c quit")
 	f.waitGone(t, "q quit")
 	tm.Send(keyEsc)
 	f.waitFor(t, "q quit")
@@ -403,6 +403,7 @@ func TestFilterNoListCall(t *testing.T) {
 var (
 	keyG     = tea.KeyPressMsg{Code: 'g', Text: "g"}
 	keyCtrlU = tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl}
+	keyTab   = tea.KeyPressMsg{Code: tea.KeyTab}
 )
 
 // goTo opens the go-to input, clears it and types path.
@@ -422,11 +423,57 @@ func deniedExcept(keys map[string][]string) func(context.Context, string, string
 	}
 }
 
-func TestGoToStartsWithFolder(t *testing.T) {
+func TestGoToPlaceholderIsFolder(t *testing.T) {
 	_, tm, f, done := openApp(t)
 	tm.Send(keyJ) // db
+	f.waitFor(t, ">       db")
 	tm.Send(keyG)
+	f.waitForPlain(t, "go to: secret/app/")
+	tm.Send(enter)
+	f.waitFor(t, ">   ▾ app/")
+	done()
+}
+
+func TestGoToTabReplacesText(t *testing.T) {
+	_, tm, f, done := openApp(t)
+	tm.Send(keyG)
+	typeText(tm, "x")
+	f.waitFor(t, "go to: x")
+	tm.Send(keyTab)
 	f.waitFor(t, "go to: secret/app/")
+	if last := f.current(); strings.Contains(last, "go to: x") || strings.Contains(last, "secret/app/x") {
+		t.Errorf("tab did not replace the text:\n%s", last)
+	}
+	tm.Send(keyEsc)
+	done()
+}
+
+func TestGoToFullPathFromMount(t *testing.T) {
+	c, tm, f, done := openApp(t)
+	tm.Send(keyK) // secret/
+	f.waitFor(t, "> ▾ secret/")
+	tm.Send(keyG)
+	typeText(tm, "secret/app/db")
+	tm.Send(enter)
+	f.waitFor(t, ">       db")
+	if last := f.current(); strings.Contains(last, "secret/secret") {
+		t.Errorf("the path has the folder twice:\n%s", last)
+	}
+	done()
+	if got := c.listCalls(); slices.Contains(got, "secret/secret/app/") {
+		t.Errorf("listCalls = %q; want no secret/secret/app/", got)
+	}
+}
+
+func TestGoToEmptyNoRows(t *testing.T) {
+	_, tm, f, done := openApp(t)
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
+	typeText(tm, "zzz")
+	tm.Send(enter)
+	f.waitFor(t, "no match")
+	tm.Send(keyG)
+	tm.Send(enter)
+	f.waitFor(t, "unknown mount")
 	tm.Send(keyEsc)
 	done()
 }
@@ -619,19 +666,15 @@ func TestCloseUnderFilterMovesToParent(t *testing.T) {
 	finish(t, tm, keyQ)
 }
 
-func TestGoToCursorAtEnd(t *testing.T) {
+func TestGoToTabUsesFolder(t *testing.T) {
 	_, tm, f, done := openApp(t)
-	tm.Send(keyK) // secret/
-	f.waitFor(t, "> ▾ secret/")
-	tm.Send(keyG)
-	f.waitFor(t, "go to: secret/")
-	tm.Send(keyEsc)
-	tm.Send(keyJ) // app/
 	f.waitFor(t, ">   ▾ app/")
 	tm.Send(keyG)
+	tm.Send(keyTab)
 	typeText(tm, "db")
 	f.waitFor(t, "go to: secret/app/db")
-	tm.Send(keyEsc)
+	tm.Send(enter)
+	f.waitFor(t, ">       db")
 	done()
 }
 

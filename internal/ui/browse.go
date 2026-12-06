@@ -46,7 +46,8 @@ type browse struct {
 	// true while the input has focus.
 	filter    textinput.Model
 	filtering bool
-	// goTo is the input of g. goErr is the message on its line; typing clears it.
+	// goTo is the input of g. Its placeholder is the folder of the cursor. goErr is the message on
+	// its line; typing clears it.
 	goTo  textinput.Model
 	going bool
 	goErr string
@@ -82,6 +83,9 @@ func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int, clk clo
 	g.KeyMap.Paste.SetEnabled(false)
 	st := g.Styles()
 	st.Focused.Prompt, st.Blurred.Prompt = lipgloss.NewStyle(), lipgloss.NewStyle()
+	// The placeholder (the folder of the cursor) is faint, so that it does not look like typed text.
+	// Faint is no color: it shows on light and dark terminals.
+	st.Focused.Placeholder = lipgloss.NewStyle().Faint(true)
 	g.SetStyles(st)
 	b := browse{
 		client: c, ctx: ctx, gen: gen, tree: newTree(opts.Mounts), visible: 1, filter: in, goTo: g,
@@ -310,8 +314,8 @@ func (b browse) key(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 		return b, b.filter.Focus()
 	case key.Matches(msg, keyGoTo):
 		b.going, b.goErr = true, ""
-		b.goTo.SetValue(b.folderOfCursor())
-		b.goTo.CursorEnd()
+		b.goTo.Placeholder = b.folderOfCursor()
+		b.goTo.SetValue("")
 		b.scroll()
 		return b, b.goTo.Focus()
 	case key.Matches(msg, keyEsc):
@@ -527,11 +531,16 @@ func (b browse) folderOfCursor() string {
 }
 
 // goKey handles a key while the go-to input has focus. Every key goes to the input, except enter
-// (go to the path) and esc (close).
+// (go to the path), tab (put the folder of the placeholder in the input) and esc (close).
 func (b browse) goKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	switch {
 	case key.Matches(msg, keyEnter):
 		return b.goEnter()
+	case key.Matches(msg, keyTab):
+		b.goErr = ""
+		b.goTo.SetValue(b.goTo.Placeholder)
+		b.goTo.CursorEnd()
+		return b, nil
 	case key.Matches(msg, keyEsc):
 		b.going = false
 		b.goTo.Blur()
@@ -548,11 +557,15 @@ func (b browse) goInput(msg tea.Msg) (browse, tea.Cmd) {
 	return b, cmd
 }
 
-// goEnter goes to the typed path. A folder is added with the folders above it, opened and listed
-// when it is not loaded; the folders above are not listed. A secret is added and selected. An
-// error stays on the input line.
+// goEnter goes to the typed path, or to the placeholder when the input is empty. A folder is added
+// with the folders above it, opened and listed when it is not loaded; the folders above are not
+// listed. A secret is added and selected. An error stays on the input line.
 func (b browse) goEnter() (browse, tea.Cmd) {
-	full := clean(b.goTo.Value())
+	v := b.goTo.Value()
+	if v == "" {
+		v = b.goTo.Placeholder
+	}
+	full := clean(v)
 	mount, path, ok := b.tree.splitPath(full)
 	if !ok {
 		b.goErr = "not a valid path"

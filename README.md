@@ -68,7 +68,7 @@ than once. lazybao then shows only these mounts and does not list them.
 | `enter`, `l`, `→` | open a mount, folder or secret |
 | `h`, `←` | close a mount or folder, or move to the parent |
 | `/` | filter the visible rows by name |
-| `g` | go to a path that you type |
+| `g` | go to a path that you type. The input shows the folder of the cursor: `enter` goes there, `tab` puts it in the input |
 | `esc` | cancel the input, or clear the filter |
 | `?` | show or hide all keys. While an input has focus, `?` types a `?` |
 | `q`, `ctrl+c` | quit. While an input has focus, `q` types a `q`: use `ctrl+c` to quit |
