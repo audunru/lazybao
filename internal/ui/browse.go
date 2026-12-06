@@ -196,8 +196,9 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 			// The save had the token of the login before. The new token was checked at its login.
 			b.sec.saveErr = oldTokenSaveText
 		case denied:
-			// Denied can be a dead token: the model checks it.
-			cmds = append(cmds, func() tea.Msg { return recheckMsg{} })
+			// Denied can be a dead token: the model checks it. A check read that waits runs after
+			// that check (tokenChecked), so that a dead token keeps the changes for the next login.
+			return b, func() tea.Msg { return recheckMsg{} }
 		}
 		if b.checkAfterSave {
 			// The check read of a new login waited for the save. It comes now, after the save.
@@ -392,6 +393,17 @@ func (b browse) relogin(gen int) (browse, tea.Cmd) {
 		b.checkAfterSave = true
 		return b, nil
 	}
+	b.checkAfterSave = false
+	return b, b.checkRead()
+}
+
+// tokenChecked runs the check read that waits, after the token check of a Denied save found the
+// token alive.
+func (b browse) tokenChecked() (browse, tea.Cmd) {
+	if !b.checkAfterSave {
+		return b, nil
+	}
+	b.checkAfterSave = false
 	return b, b.checkRead()
 }
 

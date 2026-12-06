@@ -150,7 +150,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// During the check at expiry, only Denied means that the token is dead. After another
 			// error (a network or server failure), try again later.
 			if msg.save {
-				return m, nil
+				var cmd tea.Cmd
+				m.browse, cmd = m.browse.tokenChecked()
+				return m, cmd
 			}
 			return m, tickIn(tickEvery)
 		}
@@ -178,12 +180,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sent = m.browseSize()
 			m.browse, _ = m.browse.update(m.sent)
 		}
-		if msg.info.NoExpiry {
-			m.expiresAt = time.Time{}
-			return m, load
+		m.expiresAt = time.Time{}
+		if !msg.info.NoExpiry {
+			m.expiresAt = expiresAt(time.Now(), msg.info.TTL)
 		}
-		m.expiresAt = expiresAt(time.Now(), msg.info.TTL)
 		if msg.save {
+			// The token of a Denied save is alive: a check read that waits can run now.
+			var cmd tea.Cmd
+			m.browse, cmd = m.browse.tokenChecked()
+			return m, tea.Batch(load, cmd)
+		}
+		if msg.info.NoExpiry {
 			return m, load
 		}
 		return m, tea.Batch(load, tick(m.expiresAt))

@@ -331,7 +331,8 @@ func TestCheckDuringSaveWaits(t *testing.T) {
 }
 
 // TestNewTokenDeniedSave checks that a save with the token of the current login that gets Denied
-// says that this token cannot write, and checks the token, also when a check read waits.
+// says that this token cannot write and checks the token. A check read that waits runs only after
+// the token check found the token alive: a dead token must keep the changes for the next login.
 func TestNewTokenDeniedSave(t *testing.T) {
 	b := savingBrowse(bao.Secret{Version: 1, Data: map[string]any{"k": "old"}})
 	b, _ = b.update(readMsg{seq: b.seq, check: true})
@@ -339,11 +340,20 @@ func TestNewTokenDeniedSave(t *testing.T) {
 	if b.sec.saveErr != deniedSaveText {
 		t.Errorf("save text %q; want %q", b.sec.saveErr, deniedSaveText)
 	}
-	batch, ok := cmd().(tea.BatchMsg)
-	if !ok || len(batch) != 2 {
-		t.Fatalf("the commands after the save give %T; want a batch of the token check and the check read", cmd())
+	if cmd == nil {
+		t.Fatal("no token check after the Denied save")
 	}
-	if _, ok := batch[0]().(recheckMsg); !ok {
-		t.Error("the first command is not the token check")
+	if _, ok := cmd().(recheckMsg); !ok {
+		t.Fatal("the command after the Denied save is not the token check alone")
+	}
+	b, cmd = b.tokenChecked()
+	if cmd == nil {
+		t.Fatal("no check read after the token check")
+	}
+	if msg, ok := cmd().(readMsg); !ok || !msg.check {
+		t.Error("the command after the token check is not the check read")
+	}
+	if _, cmd = b.tokenChecked(); cmd != nil {
+		t.Error("a second token check sent the check read again")
 	}
 }
