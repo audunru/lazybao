@@ -88,8 +88,14 @@ func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int, clk clo
 	}
 }
 
-// inputActive reports whether an input has focus, so that q is typed and does not quit.
-func (b browse) inputActive() bool { return b.filtering || b.going }
+// inputActive reports whether an input has focus, so that q and ? are typed: the filter, the
+// go-to input or the editor of a value.
+func (b browse) inputActive() bool {
+	return b.treeInput() || b.focus == keysFocus && b.sec.editorOpen()
+}
+
+// treeInput reports whether an input of the left panel has focus.
+func (b browse) treeInput() bool { return b.filtering || b.going }
 
 // rows gives the visible rows, with the filter applied.
 func (b browse) rows() []row { return b.tree.rows(b.filter.Value()) }
@@ -100,7 +106,7 @@ func (b browse) inputLines() int {
 	switch {
 	case b.going && b.goErr != "":
 		return 2
-	case b.inputActive():
+	case b.treeInput():
 		return 1
 	}
 	return 0
@@ -118,7 +124,7 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 		b.visible = max(msg.Height-2, 1)
 		b.width = msg.Width
 		b.scroll()
-		b.sec = b.sec.scroll(b.secretSize())
+		b.sec = b.sec.scroll(b.secretSize()).sized(b.secretSize())
 	case mountsMsg:
 		if msg.gen != b.gen {
 			return b, nil
@@ -154,7 +160,9 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 			return b, nil
 		}
 		b.sec.waiting = false
-		if !b.sec.anyShown() {
+		// No idle hide while the editor is open: it hides neither the editor nor the key list
+		// under it.
+		if !b.sec.anyShown() || b.sec.editorOpen() {
 			return b, nil
 		}
 		// The idle time is not up (a key came after the timer started, or the wait is short):
@@ -166,6 +174,11 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 		// The focus and the cursor stay.
 		b.sec = b.sec.hideAll().scroll(b.secretSize())
 	case tea.PasteMsg:
+		if b.focus == keysFocus && b.sec.editorOpen() {
+			var cmd tea.Cmd
+			b.sec, cmd = b.sec.editorInput(msg)
+			return b, cmd
+		}
 		if b.going {
 			return b.goInput(msg)
 		}
@@ -311,15 +324,15 @@ func (b browse) open(n *node) (browse, tea.Cmd) {
 // the idle time. One timer waits at a time, so that keys do not start a timer each.
 func (b browse) secretKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	switch {
-	// In edit mode, esc is discard, not back.
-	case key.Matches(msg, keyBack) && (!b.sec.editing || !key.Matches(msg, keyDiscard)):
+	// In the editor, h and esc go to the editor. In edit mode, esc is discard, not back.
+	case !b.sec.editorOpen() && key.Matches(msg, keyBack) && (!b.sec.editing || !key.Matches(msg, keyDiscard)):
 		b.focus, b.sec = treeFocus, secretView{}
 		return b, nil
 	}
 	var cmd tea.Cmd
 	b.sec, cmd = b.sec.key(msg)
-	b.sec = b.sec.scroll(b.secretSize())
-	if b.sec.anyShown() {
+	b.sec = b.sec.scroll(b.secretSize()).sized(b.secretSize())
+	if b.sec.anyShown() && !b.sec.editorOpen() {
 		b.sec.idleAt = b.clock.now().Add(b.hideAfter)
 		if !b.sec.waiting {
 			b.sec.waiting = true
@@ -489,7 +502,7 @@ func (b browse) view(width, height int) string {
 	rows := b.rows()
 	var left []string
 	var path, detail string
-	if b.inputActive() {
+	if b.treeInput() {
 		in := b.filter
 		if b.going {
 			in = b.goTo

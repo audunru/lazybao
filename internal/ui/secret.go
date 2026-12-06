@@ -53,6 +53,7 @@ type secretView struct {
 	editing  bool
 	staged   map[string]any
 	readOnly bool
+	ed       *editor // the open editor of a value; nil when it is closed
 }
 
 // newSecretView is the view of mount/path while it loads.
@@ -80,6 +81,9 @@ func (v secretView) loaded(s bao.Secret, err error) secretView {
 // key handles a key in key focus. Back and quit are handled by browse and the model.
 func (v secretView) key(msg tea.KeyPressMsg) (secretView, tea.Cmd) {
 	v.note = ""
+	if v.ed != nil {
+		return v.editorKey(msg)
+	}
 	if v.editing {
 		var done bool
 		if v, done = v.editKey(msg); done {
@@ -146,6 +150,10 @@ func (v secretView) scroll(width, height int) secretView {
 // view renders the inside of the right panel in width × height.
 func (v secretView) view(width, height int) string {
 	head, body, first, last := v.lines(width)
+	if v.ed != nil {
+		// The editor takes the place of the key list.
+		body, first, last = v.editorLines(width), 0, 0
+	}
 	h := max(height-len(head), 1)
 	top := fit(v.top, first, last, h, len(body))
 	body = body[min(top, len(body)):]

@@ -1,13 +1,20 @@
 package ui
 
 import (
+	"encoding/json"
+	"errors"
+	"io"
 	"maps"
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 
 	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/textarea"
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 // readOnlyNote is the note of e when lazybao runs with --read-only.
@@ -73,9 +80,10 @@ func (v secretView) marker(i int) string {
 	return "  "
 }
 
-// hasChanges reports whether edit mode has changes that leave or quit would lose.
+// hasChanges reports whether edit mode has changes that leave or quit would lose: staged values,
+// or a changed text in the open editor.
 func (v secretView) hasChanges() bool {
-	return len(v.stagedKeys()) > 0
+	return len(v.stagedKeys()) > 0 || v.ed != nil && v.ed.text() != v.ed.start
 }
 
 // data gives the values that the key list shows and copies: the staged values in edit mode.
@@ -94,7 +102,7 @@ func (v secretView) data() map[string]any {
 func (v secretView) editKey(msg tea.KeyPressMsg) (secretView, bool) {
 	switch {
 	case key.Matches(msg, keyEnter):
-		return v, true
+		return v.openEditor(), true
 	case key.Matches(msg, keyDiscard):
 		if !v.hasChanges() {
 			v = v.stopEdit()
@@ -102,4 +110,176 @@ func (v secretView) editKey(msg tea.KeyPressMsg) (secretView, bool) {
 		return v, true
 	}
 	return v, false
+}
+
+// notValidJSON is the message under the text area when its text does not parse.
+const notValidJSON = "not valid JSON"
+
+// editor is the open editor of one value. It shows the value in clear text: to open the editor is
+// the explicit request for the value. The bubbles models remove the control characters from all
+// text that goes in (SetValue, keys and paste), so no control sequence reaches the terminal.
+type editor struct {
+	key  string
+	line textinput.Model // the editor of a string with no "\n"
+	area textarea.Model  // the editor of every other value, when multi is true
+	// json is true for a value that is not a string: its text must parse as JSON.
+	multi, json bool
+	start       string // the text that the editor opened with
+	errText     string // the message under the editor
+}
+
+// text gives the text in the editor.
+func (e editor) text() string {
+	if e.multi {
+		return e.area.Value()
+	}
+	return e.line.Value()
+}
+
+// toArea moves text into a new text area, which gets the keys from now on.
+func (e *editor) toArea(text string) {
+	a := textarea.New()
+	// As in the token field: no ctrl+v, which reads the clipboard with an external program.
+	a.KeyMap.Paste.SetEnabled(false)
+	a.SetValue(text)
+	a.Focus()
+	e.area, e.multi = a, true
+}
+
+// editorOpen reports whether the editor of a value is open.
+func (v secretView) editorOpen() bool { return v.ed != nil }
+
+// openEditor opens the editor of the staged value at the cursor. A string with no "\n" opens a
+// text input; a string with "\n" and every other value open a text area. A value that is not a
+// string shows as the indented JSON of valueText.
+func (v secretView) openEditor() secretView {
+	k := v.keys[v.cursor]
+	text, err := valueText(v.staged[k])
+	if err != nil {
+		v.note = "cannot edit " + cutMiddle(clean(k), keyMax)
+		return v
+	}
+	_, isString := v.staged[k].(string)
+	e := &editor{key: k, json: !isString}
+	if isString && !strings.Contains(text, "\n") {
+		e.line = textinput.New()
+		e.line.Prompt = "┃ "
+		e.line.KeyMap.Paste.SetEnabled(false)
+		e.line.SetValue(text)
+		e.line.Focus()
+	} else {
+		e.toArea(text)
+	}
+	e.start = e.text()
+	v.ed = e
+	return v
+}
+
+// editorKey handles a key while the editor is open. Each change makes a new editor, so that a
+// copy of the view keeps its own.
+func (v secretView) editorKey(msg tea.KeyPressMsg) (secretView, tea.Cmd) {
+	switch {
+	case key.Matches(msg, keyCancel):
+		v.ed = nil
+		return v, nil
+	case !v.ed.multi && key.Matches(msg, keyEnter), v.ed.multi && key.Matches(msg, keyStageArea):
+		return v.stage(), nil
+	case !v.ed.multi && key.Matches(msg, keyToArea):
+		e := *v.ed
+		e.toArea(e.line.Value())
+		v.ed = &e
+		return v, nil
+	}
+	return v.editorInput(msg)
+}
+
+// editorInput gives msg (a key or a paste) to the open editor.
+func (v secretView) editorInput(msg tea.Msg) (secretView, tea.Cmd) {
+	e := *v.ed
+	var cmd tea.Cmd
+	if e.multi {
+		e.area, cmd = e.area.Update(msg)
+	} else {
+		e.line, cmd = e.line.Update(msg)
+	}
+	e.errText = ""
+	v.ed = &e
+	return v, cmd
+}
+
+// stage closes the editor and puts its text in staged: a string as it is, else the parsed JSON.
+// Text that does not parse keeps the editor open with a message. Text that did not change keeps
+// the value as it is: the editor shows the value with its control characters removed (a tab is
+// spaces, "\r" is "\n"), and only a change by the user may change the value.
+func (v secretView) stage() secretView {
+	e := *v.ed
+	text := e.text()
+	if text == e.start {
+		v.ed = nil
+		return v
+	}
+	var val any = text
+	if e.json {
+		var err error
+		if val, err = parseJSONValue(text); err != nil {
+			e.errText = notValidJSON
+			v.ed = &e
+			return v
+		}
+	}
+	// A copy of the view can hold the old map, so the stage makes a new one.
+	v.staged = maps.Clone(v.staged)
+	v.staged[e.key] = val
+	v.ed = nil
+	return v
+}
+
+// parseJSONValue parses s as one JSON value. Numbers stay json.Number, so that their text stays
+// exact. Anything but white space after the value is an error.
+func parseJSONValue(s string) (any, error) {
+	dec := json.NewDecoder(strings.NewReader(s))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("text after the value")
+	}
+	return v, nil
+}
+
+// sized gives the view with the editor fitted to a panel of width × height. The text area takes
+// the lines under the head, the line "edit <key>" and the message line.
+func (v secretView) sized(width, height int) secretView {
+	if v.ed == nil {
+		return v
+	}
+	head, _, _, _ := v.lines(width)
+	e := *v.ed
+	if e.multi {
+		e.area.SetWidth(width)
+		e.area.SetHeight(max(height-len(head)-2, 1))
+	} else {
+		// The cursor at the end of the text takes 1 cell.
+		e.line.SetWidth(max(width-lipgloss.Width(e.line.Prompt)-1, 1))
+	}
+	v.ed = &e
+	return v
+}
+
+// editorLines gives the lines of the open editor in width: the line "edit <key>", the editor and
+// its message.
+func (v secretView) editorLines(width int) []string {
+	e := v.ed
+	out := []string{cut("edit "+cutMiddle(clean(e.key), keyMax), width)}
+	view := e.line.View()
+	if e.multi {
+		view = e.area.View()
+	}
+	out = append(out, strings.Split(view, "\n")...)
+	if e.errText != "" {
+		out = append(out, e.errText)
+	}
+	return out
 }
