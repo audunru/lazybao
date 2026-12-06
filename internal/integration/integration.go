@@ -18,6 +18,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -217,6 +218,79 @@ func seedSecret(ctx context.Context, c *client, s seed.Secret) error {
 			return fmt.Errorf("seed %s: %w", s.Path, err)
 		}
 	}
+}
+
+var editCounter atomic.Int64
+
+// EditPath returns a path under seed.Prefix + "/app/edit/", relative to the mount, that is unique
+// per call: the test name with "/" replaced, and a counter. The narrow token can write there.
+func EditPath(t *testing.T) string {
+	t.Helper()
+	name := strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())
+	return fmt.Sprintf("%s/app/edit/%s-%d", seed.Prefix, name, editCounter.Add(1))
+}
+
+// Put writes data to path with the root token and cas set to the current version. It returns the
+// new version. It stops the test on an error. The message names the path and the status only.
+func Put(t *testing.T, path string, data map[string]any) int {
+	t.Helper()
+	Setup(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	c := newClient(seed.RootToken)
+	have, err := currentVersion(ctx, c, path)
+	if err != nil {
+		t.Fatalf("Put %s: read the version: %v", path, err)
+	}
+	var out struct {
+		Data struct {
+			Version int `json:"version"`
+		} `json:"data"`
+	}
+	if _, err := c.do(ctx, http.MethodPost, seed.Mount+"/data/"+path, map[string]any{
+		"options": map[string]any{"cas": have},
+		"data":    data,
+	}, &out); err != nil {
+		t.Fatalf("Put %s: %v", path, err)
+	}
+	return out.Data.Version
+}
+
+// Get reads the current version of path with the root token. Numbers are json.Number. It stops
+// the test on an error. The message names the path and the status only.
+func Get(t *testing.T, path string) (int, map[string]any) {
+	t.Helper()
+	Setup(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	c := newClient(seed.RootToken)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.addr+"/v1/"+seed.Mount+"/data/"+path, nil)
+	if err != nil {
+		t.Fatalf("Get %s: make the request", path)
+	}
+	req.Header.Set("X-Vault-Token", c.token)
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		t.Fatalf("Get %s: %v", path, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("Get %s: status %d", path, resp.StatusCode)
+	}
+	var out struct {
+		Data struct {
+			Data     map[string]any `json:"data"`
+			Metadata struct {
+				Version int `json:"version"`
+			} `json:"metadata"`
+		} `json:"data"`
+	}
+	dec := json.NewDecoder(resp.Body)
+	dec.UseNumber()
+	if err := dec.Decode(&out); err != nil {
+		t.Fatalf("Get %s: decode the response", path)
+	}
+	return out.Data.Metadata.Version, out.Data.Data
 }
 
 // currentVersion returns the current version of a secret, or 0 when it does not exist.

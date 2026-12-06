@@ -145,3 +145,22 @@ func TestNeedlesAreSafeSearchTerms(t *testing.T) {
 		}
 	}
 }
+
+// TestNeedlesHaveEditValues checks that each edit value is a search term of the leak scan.
+func TestNeedlesHaveEditValues(t *testing.T) {
+	values := EditValues()
+	if len(values) < 4 {
+		t.Fatalf("EditValues() has %d entries, want 4 or more", len(values))
+	}
+	for i, v := range values {
+		found := false
+		for _, n := range Needles() {
+			if n.Value == v {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("edit value %d is not in Needles()", i+1)
+		}
+	}
+}
