@@ -391,7 +391,8 @@ func (v secretView) saved(version int, err error) secretView {
 
 // checked gives the view with the result of the check read after a new login. The check read
 // comes after a save that ran (browse.checkAfterSave). Without an edit, it loads the secret as a
-// read does, so that a later edit starts from the latest version. In edit mode it does not call
+// read does, so that a later edit starts from the latest version; the note stays, and a network or
+// server error keeps the view. In edit mode it does not call
 // loaded: the staged data and the version that the user read stay, so that a save uses the cas of
 // that version. A newer version gives a note. A 404 is no token problem (somebody deleted the
 // secret): the changes stay, so that the user can copy them, and a note says that a save will be
@@ -401,8 +402,13 @@ func (v secretView) checked(s bao.Secret, err error) secretView {
 	var be *bao.Error
 	switch {
 	case !v.editing:
+		// A network or server error keeps the view that the user has. The note stays: it can be
+		// the note of a save that ran across the login.
+		if err != nil && (!errors.As(err, &be) || be.Kind != bao.Denied && be.Status != 404) {
+			return v
+		}
 		n := newSecretView(v.mount, v.path).loaded(s, err)
-		n.readOnly = v.readOnly
+		n.readOnly, n.note = v.readOnly, v.note
 		return n
 	case err == nil && s.Version > v.s.Version:
 		v.note = "version " + strconv.Itoa(s.Version) + " is the latest; a save will be refused"

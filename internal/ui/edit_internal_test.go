@@ -292,3 +292,20 @@ func TestReloginKeepsConflict(t *testing.T) {
 		t.Error("relogin kept the permission-denied text of the old token")
 	}
 }
+
+// TestCheckAfterSaveKeepsNote checks that the check read after a save keeps the note of the save,
+// and that a check read with a network error keeps the saved view.
+func TestCheckAfterSaveKeepsNote(t *testing.T) {
+	v := viewOf(map[string]any{"k": "old"}).startEdit()
+	v.staged = map[string]any{"k": "new"}
+	v.saving = true
+	v = v.saved(2, nil)
+	n := v.checked(bao.Secret{Version: 2, Data: map[string]any{"k": "new"}}, nil)
+	if n.note != "saved version 2" {
+		t.Errorf("note %q after the check read; want the note of the save", n.note)
+	}
+	n = v.checked(bao.Secret{}, &bao.Error{Kind: bao.Unreachable})
+	if n.errText != "" || n.s.Version != 2 || n.note != "saved version 2" {
+		t.Errorf("a check read with a network error changed the saved view (version %d)", n.s.Version)
+	}
+}
