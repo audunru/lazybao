@@ -509,3 +509,15 @@ func TestCopyNoteLongKey(t *testing.T) {
 	finish(t, tm, keyQ)
 	noValue(t, f)
 }
+
+func TestSecretNegativeHideAfter(t *testing.T) {
+	clk, tm, f := openIdle(t, -time.Second)
+	f.waitFor(t, "password")
+	tm.Send(enter)
+	f.waitFor(t, "VAL-PASS-2")
+	clk.Advance(29 * time.Second)
+	stillShown(t, f, "before the default idle time")
+	clk.Advance(time.Second)
+	f.waitGone(t, "VAL-PASS-2")
+	finish(t, tm, keyQ)
+}

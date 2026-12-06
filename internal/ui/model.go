@@ -74,7 +74,7 @@ type Options struct {
 	// Mounts are the KV v2 mounts to show. When it is empty, the UI lists the mounts that the
 	// token can see.
 	Mounts []string
-	// HideAfter is the idle time after which the shown values are hidden. 0 means 30 s.
+	// HideAfter is the idle time after which the shown values are hidden. 0 or less means 30 s.
 	HideAfter time.Duration
 }
 
@@ -84,7 +84,7 @@ func New(c bao.Client, opts Options) tea.Model {
 }
 
 func newModel(c bao.Client, opts Options, clk clock) tea.Model {
-	if opts.HideAfter == 0 {
+	if opts.HideAfter <= 0 {
 		opts.HideAfter = defaultHideAfter
 	}
 	in := textinput.New()
