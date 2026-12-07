@@ -508,7 +508,10 @@ func (b browse) answer(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 		b.focus, b.sec = treeFocus, secretView{}
 	case k == askQuit:
 		return b, func() tea.Msg { return quitMsg{} }
-	case k == askSave:
+	case k == askSave && len(b.sec.staged) == 0:
+		// A save that leaves no keys asks a second time.
+		b.sec.ask = askEmpty
+	case k == askSave, k == askEmpty:
 		return b.save()
 	}
 	return b, nil
