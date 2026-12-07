@@ -39,6 +39,7 @@ type node struct {
 	errText  string // shown when state == failed
 	empty    bool   // loaded with no keys from the server
 	typed    bool   // added by g (ensure); no LIST of its parent returned it, and no LIST of it ran
+	lists    int    // the number of LISTs of n that started; only the result of the last one counts
 }
 
 // label is the name that a row shows: a mount shows its name with a trailing "/".

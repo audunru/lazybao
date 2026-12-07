@@ -269,6 +269,27 @@ func TestCheck404KeepsChanges(t *testing.T) {
 	}
 }
 
+// TestCheckNewPath checks the check read of a new path: a 404 is as expected, and a secret at the
+// path gives a note. The staged changes stay in both cases.
+func TestCheckNewPath(t *testing.T) {
+	newView := func() secretView {
+		v := secretView{mount: "secret", path: "app/new", isNew: true}.startEdit()
+		v.staged["k"] = "v"
+		return v
+	}
+	v := newView().checked(bao.Secret{}, &bao.Error{Kind: bao.Other, Status: 404})
+	if !v.editing || !v.isNew || len(v.stagedKeys()) != 1 || v.note != "" {
+		t.Errorf("a 404 check read of a new path gave note %q, editing %v", v.note, v.editing)
+	}
+	v = newView().checked(bao.Secret{Version: 1, Data: map[string]any{"other": "x"}}, nil)
+	if want := "a secret exists at this path now; a save will be refused"; v.note != want {
+		t.Errorf("note %q; want %q", v.note, want)
+	}
+	if !v.editing || len(v.stagedKeys()) != 1 {
+		t.Error("the check read dropped the staged changes")
+	}
+}
+
 // TestCheckWithoutEditLoads checks that a check read loads the secret when no edit is open, so that
 // a later edit starts from the latest version.
 func TestCheckWithoutEditLoads(t *testing.T) {

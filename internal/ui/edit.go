@@ -35,8 +35,6 @@ func (v secretView) edit() secretView {
 		v.note = version + " is destroyed"
 	case v.s.Deleted:
 		v.note = version + " is deleted"
-	case len(v.keys) == 0:
-		v.note = "no keys to edit"
 	default:
 		return v.startEdit()
 	}
@@ -44,16 +42,35 @@ func (v secretView) edit() secretView {
 }
 
 // startEdit gives the view in edit mode. staged starts as a shallow copy of s.Data: an edit
-// replaces a value in staged and never changes a value in place. All values hide.
+// replaces a value in staged and never changes a value in place. It is not nil, also for a secret
+// without data, so that a key can be added. All values hide.
 func (v secretView) startEdit() secretView {
 	v.editing = true
-	v.staged = maps.Clone(v.s.Data)
+	v.staged = make(map[string]any, len(v.s.Data))
+	maps.Copy(v.staged, v.s.Data)
 	return v.hideAll()
 }
 
-// stopEdit gives the view in view mode without the staged data.
+// stopEdit gives the view in view mode without the staged data. The key list is the keys of s.Data
+// again.
 func (v secretView) stopEdit() secretView {
 	v.editing, v.staged = false, nil
+	return v.refreshKeys()
+}
+
+// refreshKeys rebuilds the sorted key list from data(): an added key goes in, and a discard takes
+// it out. A shown value stays shown. The cursor stays in the list.
+func (v secretView) refreshKeys() secretView {
+	shown := map[string]bool{}
+	for i, k := range v.keys {
+		shown[k] = v.shown[i]
+	}
+	v.keys = slices.Sorted(maps.Keys(v.data()))
+	v.shown = make([]bool, len(v.keys))
+	for i, k := range v.keys {
+		v.shown[i] = shown[k]
+	}
+	v.cursor = max(min(v.cursor, len(v.keys)-1), 0)
 	return v
 }
 
@@ -76,9 +93,19 @@ func (v secretView) changed(k string) bool {
 	return !ok || !reflect.DeepEqual(old, v.staged[k])
 }
 
-// marker gives the edit mode marker of keys[i]: "~ " for a staged key, else 2 spaces.
+// added reports whether k is a key that edit mode added: it is not in the version that was read.
+func (v secretView) added(k string) bool {
+	_, ok := v.s.Data[k]
+	return !ok
+}
+
+// marker gives the edit mode marker of keys[i]: "+ " for an added key, "~ " for a changed key,
+// else 2 spaces.
 func (v secretView) marker(i int) string {
-	if v.changed(v.keys[i]) {
+	switch k := v.keys[i]; {
+	case v.added(k):
+		return "+ "
+	case v.changed(k):
 		return "~ "
 	}
 	return "  "
@@ -87,7 +114,7 @@ func (v secretView) marker(i int) string {
 // hasChanges reports whether edit mode has changes that leave or quit would lose: staged values,
 // or a changed text in the open editor.
 func (v secretView) hasChanges() bool {
-	return len(v.stagedKeys()) > 0 || v.ed != nil && v.ed.text() != v.ed.start
+	return len(v.stagedKeys()) > 0 || v.ed != nil && (v.ed.added || v.ed.text() != v.ed.start)
 }
 
 // data gives the values that the key list shows and copies: the staged values in edit mode.
@@ -106,7 +133,12 @@ func (v secretView) data() map[string]any {
 func (v secretView) editKey(msg tea.KeyPressMsg) (secretView, bool) {
 	switch {
 	case key.Matches(msg, keyEnter):
+		if len(v.keys) == 0 {
+			return v, true
+		}
 		return v.openEditor(), true
+	case key.Matches(msg, keyNew):
+		return v.openAdd(), true
 	case key.Matches(msg, keySave):
 		if len(v.stagedKeys()) == 0 {
 			v.note = "nothing to save"
@@ -132,13 +164,16 @@ const notValidJSON = "not valid JSON"
 // the explicit request for the value. The bubbles models remove the control characters from all
 // text that goes in (SetValue, keys and paste), so no control sequence reaches the terminal.
 type editor struct {
-	key  string
+	key  string          // "" in the editor of the name of a new key
 	line textinput.Model // the editor of a string with no "\n"
 	area textarea.Model  // the editor of every other value, when multi is true
 	// json is true for a value that is not a string: its text must parse as JSON.
 	multi, json bool
-	start       string // the text that the editor opened with
-	errText     string // the message under the editor
+	// newName is true in the editor of the name of a new key: enter checks the name and opens the
+	// value editor of the new key. added is true in that value editor.
+	newName, added bool
+	start          string // the text that the editor opened with
+	errText        string // the message under the editor
 }
 
 // text gives the text in the editor.
@@ -186,16 +221,52 @@ func (v secretView) openEditor() secretView {
 	}
 	e := &editor{key: k, json: !isString}
 	if isString && !strings.Contains(text, "\n") {
-		e.line = textinput.New()
-		e.line.Prompt = "┃ "
-		e.line.KeyMap.Paste.SetEnabled(false)
-		e.line.SetValue(text)
-		e.line.Focus()
+		e.line = newLine(text)
 	} else {
 		e.toArea(text)
 	}
 	e.start = e.text()
 	v.ed = e
+	return v
+}
+
+// newLine gives a focused one-line input with text.
+func newLine(text string) textinput.Model {
+	l := textinput.New()
+	l.Prompt = "┃ "
+	l.KeyMap.Paste.SetEnabled(false)
+	l.SetValue(text)
+	l.Focus()
+	return l
+}
+
+// openAdd opens the editor of the name of a new key. A new key has a string value.
+//
+// Deviation from the web UI: the web UI adds a row with a name field and a value field side by
+// side. Here the name comes first and then the value, because the editor shows one field at a
+// time.
+func (v secretView) openAdd() secretView {
+	v.ed = &editor{line: newLine(""), newName: true}
+	return v
+}
+
+// addName checks the name in the name editor. An empty name or a name that the staged data has
+// keeps the editor open with a message. Else the value editor of the new key opens, with an empty
+// string.
+func (v secretView) addName() secretView {
+	e := *v.ed
+	name := e.line.Value()
+	_, exists := v.staged[name]
+	switch {
+	case name == "":
+		e.errText = "the key name is empty"
+	case exists:
+		e.errText = "key " + cutMiddle(clean(name), keyMax) + " exists"
+	default:
+		v.ed = &editor{key: name, line: newLine(""), added: true}
+		return v
+	}
+	v.ed = &e
 	return v
 }
 
@@ -212,9 +283,11 @@ func (v secretView) editorKey(msg tea.KeyPressMsg) (secretView, tea.Cmd) {
 	case key.Matches(msg, keyCancel):
 		v.ed = nil
 		return v, nil
+	case v.ed.newName && key.Matches(msg, keyEnter):
+		return v.addName(), nil
 	case !v.ed.multi && key.Matches(msg, keyEnter), v.ed.multi && key.Matches(msg, keyStageArea):
 		return v.stage(), nil
-	case !v.ed.multi && key.Matches(msg, keyToArea):
+	case !v.ed.multi && !v.ed.newName && key.Matches(msg, keyToArea):
 		e := *v.ed
 		e.toArea(e.line.Value())
 		v.ed = &e
@@ -240,11 +313,12 @@ func (v secretView) editorInput(msg tea.Msg) (secretView, tea.Cmd) {
 // stage closes the editor and puts its text in staged: a string as it is, else the parsed JSON.
 // Text that does not parse keeps the editor open with a message. Text that did not change keeps
 // the value as it is: only a change by the user may change the value (the JSON text of a value
-// that is not a string can differ from the value, for example in the order of its keys).
+// that is not a string can differ from the value, for example in the order of its keys). A new key
+// is staged also with an empty value, and the cursor goes to it.
 func (v secretView) stage() secretView {
 	e := *v.ed
 	text := e.text()
-	if text == e.start {
+	if text == e.start && !e.added {
 		v.ed = nil
 		return v
 	}
@@ -261,6 +335,8 @@ func (v secretView) stage() secretView {
 	v.staged = maps.Clone(v.staged)
 	v.staged[e.key] = val
 	v.ed = nil
+	v = v.refreshKeys()
+	v.cursor = slices.Index(v.keys, e.key)
 	return v
 }
 
@@ -302,7 +378,14 @@ func (v secretView) sized(width, height int) secretView {
 // its message.
 func (v secretView) editorLines(width int) []string {
 	e := v.ed
-	out := []string{cut("edit "+cutMiddle(clean(e.key), keyMax), width)}
+	title := "edit " + cutMiddle(clean(e.key), keyMax)
+	switch {
+	case e.newName:
+		title = "add a key: name"
+	case e.added:
+		title = "add " + cutMiddle(clean(e.key), keyMax)
+	}
+	out := []string{cut(title, width)}
 	view := e.line.View()
 	if e.multi {
 		view = e.area.View()
@@ -344,7 +427,11 @@ func (v secretView) askLines(width int) []string {
 	case askSave:
 		out := []string{cut("Save version "+strconv.Itoa(v.s.Version+1)+"?", width), ""}
 		for _, k := range v.stagedKeys() {
-			out = append(out, cut("  changed  "+cutMiddle(clean(k), keyMax), width))
+			what := "  changed  "
+			if v.added(k) {
+				what = "  added    "
+			}
+			out = append(out, cut(what+cutMiddle(clean(k), keyMax), width))
 		}
 		return out
 	}
@@ -384,7 +471,7 @@ func (v secretView) saved(version int, err error) secretView {
 		v.saveErr = saveError(err, v.s.Version)
 		return v
 	}
-	v.s.Data, v.s.Version, v.saveErr, v.ask = v.staged, version, "", askNone
+	v.s.Data, v.s.Version, v.saveErr, v.ask, v.isNew = v.staged, version, "", askNone, false
 	v.note = "saved version " + strconv.Itoa(version)
 	return v.stopEdit().hideAll()
 }
@@ -396,7 +483,8 @@ func (v secretView) saved(version int, err error) secretView {
 // loaded: the staged data and the version that the user read stay, so that a save uses the cas of
 // that version. A newer version gives a note. A 404 is no token problem (somebody deleted the
 // secret): the changes stay, so that the user can copy them, and a note says that a save will be
-// refused. Denied ends edit mode, and the changes go: the new token may not see them. Other errors
+// refused. For a new path it is the other way: a 404 is as expected, and a secret at the path gives
+// the note. Denied ends edit mode, and the changes go: the new token may not see them. Other errors
 // keep the view: the save shows the error if it stays.
 func (v secretView) checked(s bao.Secret, err error) secretView {
 	var be *bao.Error
@@ -410,6 +498,9 @@ func (v secretView) checked(s bao.Secret, err error) secretView {
 		n := newSecretView(v.mount, v.path).loaded(s, err)
 		n.readOnly, n.note = v.readOnly, v.note
 		return n
+	case v.isNew && err == nil:
+		v.note = "a secret exists at this path now; a save will be refused"
+	case v.isNew && errors.As(err, &be) && be.Status == 404:
 	case err == nil && s.Version > v.s.Version:
 		v.note = "version " + strconv.Itoa(s.Version) + " is the latest; a save will be refused"
 	case errors.As(err, &be) && be.Status == 404:
@@ -431,7 +522,7 @@ func (v secretView) checked(s bao.Secret, err error) secretView {
 // the open editor when its text changed.
 func (v secretView) changedKeys() []string {
 	keys := v.stagedKeys()
-	if v.ed != nil && v.ed.text() != v.ed.start && !slices.Contains(keys, v.ed.key) {
+	if v.ed != nil && (v.ed.added || !v.ed.newName && v.ed.text() != v.ed.start) && !slices.Contains(keys, v.ed.key) {
 		keys = append(keys, v.ed.key)
 		slices.Sort(keys)
 	}

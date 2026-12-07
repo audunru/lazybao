@@ -22,9 +22,10 @@ type mountsMsg struct {
 	err    error
 }
 
-// listMsg is the result of List for a mount or a folder. gen is the login that asked for it.
+// listMsg is the result of List for a mount or a folder. gen is the login that asked for it, seq
+// the number of the LIST of the node (node.lists).
 type listMsg struct {
-	gen         int
+	gen, seq    int
 	mount, path string
 	keys        []string
 	err         error
@@ -46,12 +47,15 @@ type browse struct {
 	// true while the input has focus.
 	filter    textinput.Model
 	filtering bool
-	// goTo is the input of g. Its placeholder is the folder of the cursor, read at each use: a LIST
-	// can change the tree while the input is open. goErr is the message on its line; typing clears
-	// it.
+	// goTo is the input of g, and of n when goNew is true. Its placeholder is the folder of the
+	// cursor, read at each use: a LIST can change the tree while the input is open. goErr is the
+	// message on its line; typing clears it.
 	goTo  textinput.Model
 	going bool
+	goNew bool
 	goErr string
+	// treeNote is the help line note in tree focus (n with --read-only), until the next key.
+	treeNote string
 	// focus is the panel that gets the keys. sec is the secret of the right panel in key focus;
 	// seq counts its reads, so that the result of an earlier read is dropped.
 	focus focus
@@ -163,7 +167,7 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 			return b, nil
 		}
 		n := b.tree.find(msg.mount, msg.path)
-		if n == nil {
+		if n == nil || msg.seq != n.lists {
 			return b, nil
 		}
 		b.keep(func() {
@@ -199,9 +203,13 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 		if msg.save != b.saves || !b.sec.saving {
 			return b, nil
 		}
+		wasNew := b.sec.isNew
 		b.sec = b.sec.saved(msg.version, msg.err).scroll(b.secretSize())
-		var be *bao.Error
 		var cmds []tea.Cmd
+		if wasNew && msg.err == nil {
+			cmds = append(cmds, b.showSaved())
+		}
+		var be *bao.Error
 		switch denied := errors.As(msg.err, &be) && be.Kind == bao.Denied; {
 		case denied && b.saveGen != b.gen:
 			// The save had the token of the login before. The new token was checked at its login.
@@ -254,6 +262,7 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 		if b.focus == keysFocus {
 			return b.secretKey(msg)
 		}
+		b.treeNote = ""
 		if b.going {
 			return b.goKey(msg)
 		}
@@ -320,10 +329,12 @@ func (b browse) key(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 		b.filtering = true
 		return b, b.filter.Focus()
 	case key.Matches(msg, keyGoTo):
-		b.going, b.goErr = true, ""
-		b.goTo.SetValue("")
-		b.scroll()
-		return b, b.goTo.Focus()
+		return b.openGoTo(false, "go to: ")
+	case key.Matches(msg, keyNew) && b.readOnly:
+		b.treeNote = readOnlyNote
+		return b, nil
+	case key.Matches(msg, keyNew):
+		return b.openGoTo(true, "new: ")
 	case key.Matches(msg, keyEsc):
 		if b.filter.Value() != "" {
 			b.keep(b.filter.Reset)
@@ -369,6 +380,15 @@ func (b browse) key(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	}
 	b.scroll()
 	return b, nil
+}
+
+// openGoTo opens the go-to input with prompt: for g, or for n when isNew is true.
+func (b browse) openGoTo(isNew bool, prompt string) (browse, tea.Cmd) {
+	b.going, b.goNew, b.goErr = true, isNew, ""
+	b.goTo.Prompt = prompt
+	b.goTo.SetValue("")
+	b.scroll()
+	return b, b.goTo.Focus()
 }
 
 // open starts the read of the secret mount/path and moves the focus to its keys.
@@ -454,6 +474,11 @@ func (b browse) secretKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	b.sec, cmd = b.sec.key(msg)
+	if b.sec.isNew && !b.sec.editing {
+		// esc without changes on a new path: there is no secret to show, so back to the tree.
+		b.focus, b.sec = treeFocus, secretView{}
+		return b, nil
+	}
 	b.sec = b.sec.scroll(b.secretSize()).sized(b.secretSize())
 	if b.sec.anyShown() && !b.sec.editorOpen() {
 		b.sec.idleAt = b.clock.now().Add(b.hideAfter)
@@ -473,14 +498,17 @@ func (b browse) answer(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	if b.sec, res = b.sec.answer(msg); res == answerNo {
 		return b, nil
 	}
-	switch k {
-	case askDiscard:
-		return b.open(b.sec.mount, b.sec.path)
-	case askLeave:
+	switch {
+	case k == askDiscard && b.sec.isNew:
+		// A new path has no secret to read again.
 		b.focus, b.sec = treeFocus, secretView{}
-	case askQuit:
+	case k == askDiscard:
+		return b.open(b.sec.mount, b.sec.path)
+	case k == askLeave:
+		b.focus, b.sec = treeFocus, secretView{}
+	case k == askQuit:
 		return b, func() tea.Msg { return quitMsg{} }
-	case askSave:
+	case k == askSave:
 		return b.save()
 	}
 	return b, nil
@@ -540,6 +568,8 @@ func (b browse) folderOfCursor() string {
 // (go to the path), tab (put the folder of the placeholder in the input) and esc (close).
 func (b browse) goKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	switch {
+	case key.Matches(msg, keyEnter) && b.goNew:
+		return b.newEnter()
 	case key.Matches(msg, keyEnter):
 		return b.goEnter()
 	case key.Matches(msg, keyTab):
@@ -606,15 +636,92 @@ func (b browse) goEnter() (browse, tea.Cmd) {
 	return b, cmd
 }
 
+// newEnter opens edit mode on an empty secret at the typed path, or at the placeholder when the
+// input is empty. The path must name a secret in a known mount, not a folder, and the tree must
+// not know a secret there. An error stays on the input line. No request runs: the first save
+// writes the secret with cas 0, and OpenBao refuses it when the path has a secret.
+//
+// Deviation from the web UI: the web UI has a path field, inside the mount, in its create form.
+// Here it is the go-to input with the full path, so that the placeholder and tab work as in g.
+func (b browse) newEnter() (browse, tea.Cmd) {
+	v := b.goTo.Value()
+	if v == "" {
+		v = b.folderOfCursor()
+	}
+	full := clean(v)
+	mount, path, ok := b.tree.splitPath(full)
+	switch {
+	case !ok && b.tree.matchMount(strings.TrimLeft(full, "/")) == "":
+		b.goErr = "unknown mount"
+	case !ok:
+		b.goErr = "not a valid path"
+	case path == "" || strings.HasSuffix(path, "/"):
+		b.goErr = "add the secret name"
+	case b.isSecret(mount, path):
+		b.goErr = "a secret exists here"
+	default:
+		b.going = false
+		b.goTo.Blur()
+		b.seq++
+		b.focus = keysFocus
+		b.sec = secretView{mount: mount, path: path, isNew: true, readOnly: b.readOnly}.startEdit()
+		b.sec = b.sec.scroll(b.secretSize()).sized(b.secretSize())
+		b.scroll()
+	}
+	return b, nil
+}
+
+// isSecret reports whether the tree knows a secret at mount/path.
+func (b browse) isSecret(mount, path string) bool {
+	n := b.tree.find(mount, path)
+	return n != nil && n.kind == secretKind
+}
+
+// showSaved adds the secret that a save made at a new path to the tree, with the folders above
+// it, and moves the cursor to it. The server has them now, so they are not typed. The filter
+// clears, as after g, so that the row is visible. Each folder above it opens, and the command
+// lists each one that is not loaded: an open folder that was never listed would show only the new
+// secret. A LIST of a folder above that runs can have started before the write, and its result
+// would remove the new node, so that folder is listed again too, and the result of the old LIST is
+// dropped.
+//
+// g does not list the folders above a typed path. Here the path is on the server, and the user
+// sees the folders open, so they must show their content.
+func (b *browse) showSaved() tea.Cmd {
+	b.filter.Reset()
+	n := b.tree.ensure(b.sec.mount, b.sec.path)
+	if n == nil {
+		return nil
+	}
+	var cmds []tea.Cmd
+	for p := n; p != nil; p = p.parent {
+		p.typed = false
+		if p == n {
+			continue
+		}
+		p.open = true
+		if p.state != loaded {
+			p.state = loading
+			cmds = append(cmds, b.list(p))
+		}
+	}
+	if i := index(b.rows(), n); i >= 0 {
+		b.cursor = i
+	}
+	b.scroll()
+	return tea.Batch(cmds...)
+}
+
 // list starts the LIST of n. The result goes to the node with the same mount and path, also when
 // the user closed it. n is no longer typed: the user opened it, so a 404 read under it does not
 // remove it, also when its LIST fails or a new login drops the result.
 func (b browse) list(n *node) tea.Cmd {
 	n.typed = false
-	c, ctx, gen, mount, path := b.client, b.ctx, b.gen, n.mount, n.path
+	n.lists++
+	c, ctx, gen, seq, mount, path := b.client, b.ctx, b.gen, n.lists, n.mount, n.path
 	return func() tea.Msg {
 		keys, err := c.List(ctx, mount, path)
-		return listMsg{gen: gen, mount: mount, path: path, keys: keys, err: err}
+		return listMsg{gen: gen, seq: seq, mount: mount, path: path, keys: keys, err: err}
 	}
 }
 

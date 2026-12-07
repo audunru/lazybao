@@ -69,6 +69,7 @@ than once. lazybao then shows only these mounts and does not list them.
 | `h`, `←` | close a mount or folder, or move to the parent |
 | `/` | filter the visible rows by name |
 | `g` | go to a path that you type. The input shows the folder of the cursor: `enter` goes there, `tab` puts it in the input |
+| `n` | make a new secret at a path that you type. The input works as for `g` |
 | `esc` | cancel the input, or clear the filter |
 | `?` | show or hide all keys. While an input has focus, `?` types a `?` |
 | `q`, `ctrl+c` | quit. While an input has focus, `q` types a `q`: use `ctrl+c` to quit |
@@ -105,6 +106,7 @@ hidden until you show them. Nothing is written before you press `s` and then `y`
 |---|---|
 | `j`/`k`, `↓`/`↑` | move the cursor |
 | `enter` | open the editor for the value at the cursor |
+| `n` | add a key: type the name, `enter`, then the value |
 | `a` | show all values; when all are shown, hide all |
 | `y` | copy the staged value at the cursor to the clipboard |
 | `s` | save. It asks for confirmation. With no change: "nothing to save" |
@@ -116,7 +118,7 @@ hidden until you show them. Nothing is written before you press `s` and then `y`
 In a question, `y` is yes and every other key is no. In the quit question, a second `ctrl+c` also
 quits.
 
-A changed key has a `~` before its name. There is no show key for one value in edit mode: the
+A changed key has a `~` before its name, and an added key a `+`. There is no show key for one value in edit mode: the
 editor shows the value in clear text.
 
 A string with no line break opens in a one-line editor. A string with a line break, and every
@@ -134,10 +136,21 @@ the text must be valid JSON when you stage it. A string stays a string: the text
 In an editor, all keys are typed, also `q` and `?`. Use `ctrl+c` to quit. You can paste text.
 Shown values do not hide while an editor is open.
 
-`s` asks "Save version N+1?" and lists the keys that changed. It shows only the key names, never
+A new key has a string value. Its name must not be empty, and the secret must not have a key with
+that name. `esc` in the name or the value cancels the new key.
+
+`n` in the tree makes a new secret. Type the full path with the mount, for example
+`secret/app/db`. The path must end in the name of the secret, and the tree must not show a secret
+at that path. Edit mode then opens on an empty secret, with the head line `new secret · edit · M
+staged`. Nothing is written before the first save. `esc` and `h` go back to the tree, after the
+question when you added keys. After the save, the tree shows the new secret.
+
+`s` asks "Save version N+1?" and lists the keys that changed or were added. It shows only the key names, never
 a value. `y` writes. Every other key cancels and writes nothing. One save writes one new version of
 the whole secret, as the OpenBao web UI does. lazybao sends the version that you read as `cas`, so
-OpenBao refuses the write when somebody else wrote a newer version. lazybao never merges changes.
+OpenBao refuses the write when somebody else wrote a newer version. The first save of a new secret
+sends `cas=0`, so OpenBao refuses it when somebody made a secret at that path in the meantime.
+lazybao never merges changes.
 After a save, edit mode ends and the values are hidden.
 
 When the write is refused because the secret changed, lazybao says so and keeps your staged
@@ -149,7 +162,7 @@ When the token expires, lazybao asks for a new token and keeps your staged chang
 login, lazybao reads the secret again. The save still uses the version that you read. When the new
 token cannot read the secret, the staged changes are lost, and lazybao names the keys.
 
-`--read-only` blocks all writes. `e` then shows a note and does not start edit mode.
+`--read-only` blocks all writes. `e` and `n` then show a note and do not start edit mode.
 
 Known limitation: you cannot edit a string value with a tab, a carriage return, another control
 character or the replacement character U+FFFD in this version. The editor would change it. lazybao

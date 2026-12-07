@@ -143,15 +143,19 @@ const deniedSaveText = "permission denied: this token cannot write here"
 const oldTokenSaveText = "the old token could not save; press s to save with the new token" //nolint:gosec // G101: a message, not a credential.
 
 // saveError returns the text that the secret panel shows when a save fails. version is the
-// version that the user read. It never shows the text of err.
+// version that the user read: 0 for a new path. It never shows the text of err.
 func saveError(err error, version int) string {
 	var be *bao.Error
 	if errors.As(err, &be) {
-		switch be.Kind {
-		case bao.Conflict:
+		switch {
+		case be.Kind == bao.Conflict && version == 0:
+			// cas 0: somebody made a secret at the new path.
+			return "a secret was made at this path after you started. Your staged changes are kept: " +
+				"copy what you need, then press esc to discard."
+		case be.Kind == bao.Conflict:
 			return fmt.Sprintf("the secret changed after you read version %d. Your staged changes are kept: "+
 				"copy what you need, then press esc to discard and reload.", version)
-		case bao.Denied:
+		case be.Kind == bao.Denied:
 			return deniedSaveText
 		}
 	}

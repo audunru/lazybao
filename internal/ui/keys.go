@@ -19,6 +19,7 @@ var (
 	keyShowAll   = key.NewBinding(key.WithKeys("a"))
 	keyCopy      = key.NewBinding(key.WithKeys("y"))
 	keyEdit      = key.NewBinding(key.WithKeys("e"))
+	keyNew       = key.NewBinding(key.WithKeys("n"))
 	keySave      = key.NewBinding(key.WithKeys("s"))
 	keyDiscard   = key.NewBinding(key.WithKeys("esc"))
 	keyHelp      = key.NewBinding(key.WithKeys("?"))
@@ -52,7 +53,7 @@ var (
 	treeFullHelp = []key.Binding{
 		withHelp(keyDown, "j/k", "move"), withHelp(keyOpen, "enter/l/→", "open"),
 		withHelp(keyClose, "h/←", "close"), withHelp(keyFilter, "/", "filter"),
-		withHelp(keyGoTo, "g", "go to path"), withHelp(keyEsc, "esc", "clear filter"),
+		withHelp(keyGoTo, "g", "go to path"), withHelp(keyNew, "n", "new secret"), withHelp(keyEsc, "esc", "clear filter"),
 		withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
 	}
 	filterHelp = []key.Binding{
@@ -61,6 +62,10 @@ var (
 	}
 	goToHelp = []key.Binding{
 		withHelp(keyEnter, "enter", "ok"), withHelp(keyTab, "tab", "use folder"), withHelp(keyEsc, "esc", "cancel"),
+		withHelp(keyEraseAll, "ctrl+u", "erase"), withHelp(keyCtrlC, "ctrl+c", "quit"),
+	}
+	newPathHelp = []key.Binding{
+		withHelp(keyEnter, "enter", "make"), withHelp(keyTab, "tab", "use folder"), withHelp(keyEsc, "esc", "cancel"),
 		withHelp(keyEraseAll, "ctrl+u", "erase"), withHelp(keyCtrlC, "ctrl+c", "quit"),
 	}
 	secretShortHelp = []key.Binding{
@@ -75,11 +80,11 @@ var (
 	}
 	// Edit mode. enter opens the editor of the value at the cursor.
 	editShortHelp = []key.Binding{
-		withHelp(keyEnter, "enter", "edit"), withHelp(keySave, "s", "save"), withHelp(keyDiscard, "esc", "discard"),
+		withHelp(keyEnter, "enter", "edit"), withHelp(keyNew, "n", "add key"), withHelp(keySave, "s", "save"), withHelp(keyDiscard, "esc", "discard"),
 		withHelp(keyHelp, "?", "more"), withHelp(keyQuit, "q", "quit"),
 	}
 	editFullHelp = []key.Binding{
-		withHelp(keyDown, "j/k", "move"), withHelp(keyEnter, "enter", "edit"),
+		withHelp(keyDown, "j/k", "move"), withHelp(keyEnter, "enter", "edit"), withHelp(keyNew, "n", "add key"),
 		withHelp(keyShowAll, "a", "show all"), withHelp(keyCopy, "y", "copy"), withHelp(keySave, "s", "save"),
 		withHelp(keyDiscard, "esc", "discard"), withHelp(keyClose, "h/←", "back"),
 		withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
@@ -89,12 +94,25 @@ var (
 		withHelp(keyEnter, "enter", "stage"), withHelp(keyToArea, "ctrl+e", "text area"),
 		withHelp(keyEraseAll, "ctrl+u", "erase"), withHelp(keyCancel, "esc", "cancel"), withHelp(keyCtrlC, "ctrl+c", "quit"),
 	}
+	nameEditorHelp = []key.Binding{
+		withHelp(keyEnter, "enter", "ok"), withHelp(keyEraseAll, "ctrl+u", "erase"), withHelp(keyCancel, "esc", "cancel"),
+		withHelp(keyCtrlC, "ctrl+c", "quit"),
+	}
 	areaEditorHelp = []key.Binding{
 		withHelp(keyStageArea, "ctrl+d", "stage"), withHelp(keyCancel, "esc", "cancel"), withHelp(keyCtrlC, "ctrl+c", "quit"),
 	}
 	// A question. Every key is an answer, so it has one list.
 	askHelp = []key.Binding{withHelp(keyYes, "y", "yes"), withHelp(keyAny, "any other key:", "no")}
-	// The secret without keys: loading, failed, deleted, destroyed or empty.
+	// A secret without keys that e can edit.
+	emptyShortHelp = []key.Binding{
+		withHelp(keyEdit, "e", "edit"), withHelp(keyBack, "h", "back"), withHelp(keyHelp, "?", "more"),
+		withHelp(keyQuit, "q", "quit"),
+	}
+	emptyFullHelp = []key.Binding{
+		withHelp(keyEdit, "e", "edit"), withHelp(keyBack, "h/←/esc", "back"), withHelp(keyHelp, "?", "less"),
+		withHelp(keyQuit, "q", "quit"),
+	}
+	// The secret without keys: loading, failed, deleted or destroyed.
 	noKeysShortHelp = []key.Binding{withHelp(keyBack, "h", "back"), withHelp(keyQuit, "q", "quit")}
 	noKeysFullHelp  = []key.Binding{
 		withHelp(keyBack, "h/←/esc", "back"), withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),

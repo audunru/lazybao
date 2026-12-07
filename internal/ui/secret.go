@@ -57,6 +57,9 @@ type secretView struct {
 	readOnly bool
 	ed       *editor // the open editor of a value; nil when it is closed
 	ask      askKind // the open question; askNone when no question shows
+	// isNew is true for a new path (n in the tree) until its first save: it has no version, and a
+	// save uses cas 0.
+	isNew bool
 	// saving is true while the write of the staged data runs. saveErr is the text of a failed
 	// save.
 	saving  bool
@@ -142,6 +145,12 @@ func (v secretView) hideAll() secretView {
 	return v
 }
 
+// isEmpty reports whether the view shows a secret without keys: e starts edit mode, and n adds a
+// key there.
+func (v secretView) isEmpty() bool {
+	return !v.loading && v.errText == "" && !v.s.Destroyed && !v.s.Deleted && len(v.keys) == 0
+}
+
 // hasKeys reports whether the view has keys to move in, show and copy.
 func (v secretView) hasKeys() bool {
 	return !v.loading && v.errText == "" && !v.s.Destroyed && !v.s.Deleted && len(v.keys) > 0
@@ -185,6 +194,9 @@ func fit(top, first, last, h, n int) int {
 func (v secretView) lines(width int) (head, body []string, first, last int) {
 	head = wrap(clean(v.mount+"/"+v.path), width)
 	version := "version " + strconv.Itoa(v.s.Version)
+	if v.isNew {
+		version = "new secret"
+	}
 	switch {
 	case v.loading:
 		return append(head, "", "loading…"), nil, 0, 0

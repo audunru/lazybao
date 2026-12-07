@@ -499,7 +499,6 @@ func TestSecretShortHelpLine(t *testing.T) {
 		want string
 	}{
 		"deleted":   {secrets(map[string]bao.Secret{"app/db": deleted}), "version 2 is deleted"},
-		"empty":     {secrets(map[string]bao.Secret{"app/db": {Version: 1}}), "no keys"},
 		"read fail": {readFails(&bao.Error{Kind: bao.Denied, Op: "read the secret", Status: 403}), "permission denied"},
 	} {
 		t.Run(name, func(t *testing.T) {
