@@ -679,9 +679,14 @@ func (b browse) isSecret(mount, path string) bool {
 
 // showSaved adds the secret that a save made at a new path to the tree, with the folders above
 // it, and moves the cursor to it. The server has them now, so they are not typed. The filter
-// clears, as after g, so that the row is visible. A LIST of a folder above it that runs can have
-// started before the write, and its result would remove the new node: the command lists that
-// folder again, and the result of the old LIST is dropped.
+// clears, as after g, so that the row is visible. Each folder above it opens, and the command
+// lists each one that is not loaded: an open folder that was never listed would show only the new
+// secret. A LIST of a folder above that runs can have started before the write, and its result
+// would remove the new node, so that folder is listed again too, and the result of the old LIST is
+// dropped.
+//
+// g does not list the folders above a typed path. Here the path is on the server, and the user
+// sees the folders open, so they must show their content.
 func (b *browse) showSaved() tea.Cmd {
 	b.filter.Reset()
 	n := b.tree.ensure(b.sec.mount, b.sec.path)
@@ -691,10 +696,12 @@ func (b *browse) showSaved() tea.Cmd {
 	var cmds []tea.Cmd
 	for p := n; p != nil; p = p.parent {
 		p.typed = false
-		if p != n {
-			p.open = true
+		if p == n {
+			continue
 		}
-		if p.state == loading {
+		p.open = true
+		if p.state != loaded {
+			p.state = loading
 			cmds = append(cmds, b.list(p))
 		}
 	}

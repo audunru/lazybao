@@ -2,6 +2,7 @@ package ui_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,7 +17,14 @@ import (
 // openTree lists secret/ and app/ (db, types) and puts the cursor on app/.
 func openTree(t *testing.T, opts ui.Options) (*fakeClient, *teatest.TestModel, *frames) {
 	t.Helper()
-	c := browseClient(nil, listing(map[string][]string{"": {"app/"}, "app/": {"db", "types"}}))
+	return openTreeWith(t, opts, map[string][]string{"": {"app/"}, "app/": {"db", "types"}})
+}
+
+// openTreeWith is openTree with keys as the LIST results; keys must have secret/ with app/ and
+// app/ with types.
+func openTreeWith(t *testing.T, opts ui.Options, keys map[string][]string) (*fakeClient, *teatest.TestModel, *frames) {
+	t.Helper()
+	c := browseClient(nil, listing(keys))
 	opts.Mounts = []string{"secret"}
 	tm, f := startWith(t, c, opts)
 	f.waitFor(t, "secret/")
@@ -100,8 +108,11 @@ func TestNewPathSaveShowsInTree(t *testing.T) {
 	}
 }
 
+// The folders that the save made are listed: the server has them now.
 func TestNewPathNewFolders(t *testing.T) {
-	_, tm, f := openTree(t, ui.Options{})
+	c, tm, f := openTreeWith(t, ui.Options{}, map[string][]string{
+		"": {"app/"}, "app/": {"db", "types"}, "fresh/": {"dir/"}, "fresh/dir/": {"s1"},
+	})
 	newPath(tm, "secret/fresh/dir/s1")
 	tm.Send(enter)
 	f.waitFor(t, "secret/fresh/dir/s1")
@@ -113,6 +124,32 @@ func TestNewPathNewFolders(t *testing.T) {
 	f.waitFor(t, "▾ fresh/")
 	f.waitFor(t, "▾ dir/")
 	f.waitFor(t, "·         s1")
+	waitCalls(t, c, 4)
+	finish(t, tm, keyQ)
+	// The two LISTs run at the same time, so their order is not fixed.
+	got := c.listCalls()[2:]
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"secret/fresh/", "secret/fresh/dir/"}) {
+		t.Errorf("LIST calls after the save %v; want secret/fresh/ and secret/fresh/dir/", got)
+	}
+}
+
+// A mount that was never listed opens after the save of a new path in it, and is listed, so that
+// it does not look like it has only the new secret.
+func TestNewPathListsClosedMount(t *testing.T) {
+	c := browseClient(nil, listing(map[string][]string{"": {"app/", "other"}, "app/": {"db", "new1"}}))
+	tm, f := startWith(t, c, ui.Options{Mounts: []string{"secret"}})
+	f.waitFor(t, "▸ secret/")
+	newPath(tm, "secret/app/new1")
+	tm.Send(enter)
+	addKey(t, tm, f, "api", "VAL-API")
+	tm.Send(keyS)
+	f.waitFor(t, "Save version 1?")
+	tm.Send(keyY)
+	f.waitFor(t, "saved version 1")
+	f.waitFor(t, "    other")
+	f.waitFor(t, "        db")
+	f.waitFor(t, "·       new1")
 	finish(t, tm, keyQ)
 }
 
