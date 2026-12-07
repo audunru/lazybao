@@ -42,10 +42,12 @@ func (v secretView) edit() secretView {
 }
 
 // startEdit gives the view in edit mode. staged starts as a shallow copy of s.Data: an edit
-// replaces a value in staged and never changes a value in place. All values hide.
+// replaces a value in staged and never changes a value in place. It is not nil, also for a secret
+// without data, so that a key can be added. All values hide.
 func (v secretView) startEdit() secretView {
 	v.editing = true
-	v.staged = maps.Clone(v.s.Data)
+	v.staged = make(map[string]any, len(v.s.Data))
+	maps.Copy(v.staged, v.s.Data)
 	return v.hideAll()
 }
 
@@ -469,7 +471,7 @@ func (v secretView) saved(version int, err error) secretView {
 		v.saveErr = saveError(err, v.s.Version)
 		return v
 	}
-	v.s.Data, v.s.Version, v.saveErr, v.ask = v.staged, version, "", askNone
+	v.s.Data, v.s.Version, v.saveErr, v.ask, v.isNew = v.staged, version, "", askNone, false
 	v.note = "saved version " + strconv.Itoa(version)
 	return v.stopEdit().hideAll()
 }
@@ -481,7 +483,8 @@ func (v secretView) saved(version int, err error) secretView {
 // loaded: the staged data and the version that the user read stay, so that a save uses the cas of
 // that version. A newer version gives a note. A 404 is no token problem (somebody deleted the
 // secret): the changes stay, so that the user can copy them, and a note says that a save will be
-// refused. Denied ends edit mode, and the changes go: the new token may not see them. Other errors
+// refused. For a new path it is the other way: a 404 is as expected, and a secret at the path gives
+// the note. Denied ends edit mode, and the changes go: the new token may not see them. Other errors
 // keep the view: the save shows the error if it stays.
 func (v secretView) checked(s bao.Secret, err error) secretView {
 	var be *bao.Error
@@ -495,6 +498,9 @@ func (v secretView) checked(s bao.Secret, err error) secretView {
 		n := newSecretView(v.mount, v.path).loaded(s, err)
 		n.readOnly, n.note = v.readOnly, v.note
 		return n
+	case v.isNew && err == nil:
+		v.note = "a secret exists at this path now; a save will be refused"
+	case v.isNew && errors.As(err, &be) && be.Status == 404:
 	case err == nil && s.Version > v.s.Version:
 		v.note = "version " + strconv.Itoa(s.Version) + " is the latest; a save will be refused"
 	case errors.As(err, &be) && be.Status == 404:

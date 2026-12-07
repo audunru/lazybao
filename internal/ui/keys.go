@@ -53,7 +53,7 @@ var (
 	treeFullHelp = []key.Binding{
 		withHelp(keyDown, "j/k", "move"), withHelp(keyOpen, "enter/l/→", "open"),
 		withHelp(keyClose, "h/←", "close"), withHelp(keyFilter, "/", "filter"),
-		withHelp(keyGoTo, "g", "go to path"), withHelp(keyEsc, "esc", "clear filter"),
+		withHelp(keyGoTo, "g", "go to path"), withHelp(keyNew, "n", "new secret"), withHelp(keyEsc, "esc", "clear filter"),
 		withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
 	}
 	filterHelp = []key.Binding{
@@ -62,6 +62,10 @@ var (
 	}
 	goToHelp = []key.Binding{
 		withHelp(keyEnter, "enter", "ok"), withHelp(keyTab, "tab", "use folder"), withHelp(keyEsc, "esc", "cancel"),
+		withHelp(keyEraseAll, "ctrl+u", "erase"), withHelp(keyCtrlC, "ctrl+c", "quit"),
+	}
+	newPathHelp = []key.Binding{
+		withHelp(keyEnter, "enter", "make"), withHelp(keyTab, "tab", "use folder"), withHelp(keyEsc, "esc", "cancel"),
 		withHelp(keyEraseAll, "ctrl+u", "erase"), withHelp(keyCtrlC, "ctrl+c", "quit"),
 	}
 	secretShortHelp = []key.Binding{

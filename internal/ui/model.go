@@ -255,7 +255,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, keyHelp) && m.state == ready && !m.browse.inputActive():
 			// ? is the next key after a copy, so the note goes.
 			m.help.ShowAll = !m.help.ShowAll
-			m.browse.sec.note = ""
+			m.browse.sec.note, m.browse.treeNote = "", ""
 			return m.resize(), nil
 		case key.Matches(msg, keyEnter) && m.state == login:
 			token := m.input.Value()
@@ -372,36 +372,41 @@ func (m model) bindings() []key.Binding {
 		return m.withoutEdit(secretFullHelp)
 	case m.browse.focus == keysFocus:
 		return m.withoutEdit(secretShortHelp)
+	case m.browse.going && m.browse.goNew:
+		return newPathHelp
 	case m.browse.going:
 		return goToHelp
 	case m.browse.filtering:
 		return filterHelp
 	case all:
-		return treeFullHelp
+		return m.withoutEdit(treeFullHelp)
 	}
-	return treeShortHelp
+	return m.withoutEdit(treeShortHelp)
 }
 
-// withoutEdit gives bs with e disabled when lazybao runs with --read-only, so that the help does
-// not show it.
+// withoutEdit gives bs with e and n disabled when lazybao runs with --read-only, so that the help
+// does not show them.
 func (m model) withoutEdit(bs []key.Binding) []key.Binding {
 	if !m.opts.ReadOnly {
 		return bs
 	}
 	bs = slices.Clone(bs)
 	for i := range bs {
-		if slices.Equal(bs[i].Keys(), keyEdit.Keys()) {
+		if slices.Equal(bs[i].Keys(), keyEdit.Keys()) || slices.Equal(bs[i].Keys(), keyNew.Keys()) {
 			bs[i].SetEnabled(false)
 		}
 	}
 	return bs
 }
 
-// helpText is the key help in at most maxLines lines of the window width. The note of a copy shows
-// in its place, until the next key.
+// helpText is the key help in at most maxLines lines of the window width. A note (of a copy, or of
+// n with --read-only) shows in its place, until the next key.
 func (m model) helpText(maxLines int) string {
 	if m.state == ready && m.browse.focus == keysFocus && m.browse.sec.note != "" {
 		return cut(m.browse.sec.note, m.width)
+	}
+	if m.state == ready && m.browse.focus == treeFocus && m.browse.treeNote != "" {
+		return cut(m.browse.treeNote, m.width)
 	}
 	return helpView(m.help, m.bindings(), m.width, maxLines)
 }
