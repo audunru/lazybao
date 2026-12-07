@@ -509,9 +509,10 @@ func parseJSONObject(s string) (map[string]any, error) {
 		}
 		return nil, at(s, len(s))
 	}
+	// The end of the value: Token reads past the start of the text after it.
+	end := int(dec.InputOffset())
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		rest := s[dec.InputOffset():]
-		return nil, at(s, len(s)-len(strings.TrimLeft(rest, " \t\r\n")))
+		return nil, at(s, len(s)-len(strings.TrimLeft(s[end:], " \t\r\n")))
 	}
 	obj, ok := v.(map[string]any)
 	if !ok {
