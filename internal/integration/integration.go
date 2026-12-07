@@ -16,6 +16,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -260,11 +261,24 @@ func Put(t *testing.T, path string, data map[string]any) int {
 // the test on an error. The message names the path and the status only.
 func Get(t *testing.T, path string) (int, map[string]any) {
 	t.Helper()
+	return get(t, path, "")
+}
+
+// GetVersion reads version of path, as Get does.
+func GetVersion(t *testing.T, path string, version int) map[string]any {
+	t.Helper()
+	_, data := get(t, path, "?version="+strconv.Itoa(version))
+	return data
+}
+
+// get reads path with the query, which is empty or starts with "?".
+func get(t *testing.T, path, query string) (int, map[string]any) {
+	t.Helper()
 	Setup(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	c := newClient(seed.RootToken)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.addr+"/v1/"+seed.Mount+"/data/"+path, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.addr+"/v1/"+seed.Mount+"/data/"+path+query, nil)
 	if err != nil {
 		t.Fatalf("Get %s: make the request", path)
 	}

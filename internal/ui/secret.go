@@ -123,7 +123,7 @@ func (v secretView) key(msg tea.KeyPressMsg) (secretView, tea.Cmd) {
 	case key.Matches(msg, keyCopy):
 		// Copy works on a hidden value and does not show it. The text is raw: OSC 52 is base64.
 		k := cutMiddle(clean(v.keys[v.cursor]), keyMax)
-		text, err := valueText(v.data()[v.keys[v.cursor]])
+		text, err := valueText(v.valueOf(v.keys[v.cursor]))
 		if err != nil {
 			v.note = "cannot copy " + k
 			return v, nil
@@ -268,7 +268,7 @@ func (v secretView) value(i int) (text string, below bool) {
 	if !v.shown[i] {
 		return mask, false
 	}
-	raw, err := valueText(v.data()[v.keys[i]])
+	raw, err := valueText(v.valueOf(v.keys[i]))
 	if err != nil {
 		return "cannot show this value", false
 	}

@@ -58,14 +58,22 @@ func (v secretView) stopEdit() secretView {
 	return v.refreshKeys()
 }
 
-// refreshKeys rebuilds the sorted key list from data(): an added key goes in, and a discard takes
-// it out. A shown value stays shown. The cursor stays in the list.
+// refreshKeys rebuilds the sorted key list: in edit mode the keys of staged and of s.Data, so that
+// a deleted key stays in the list; else the keys of s.Data. An added key goes in, and a discard
+// takes it out. A shown value stays shown. The cursor stays in the list.
 func (v secretView) refreshKeys() secretView {
 	shown := map[string]bool{}
 	for i, k := range v.keys {
 		shown[k] = v.shown[i]
 	}
-	v.keys = slices.Sorted(maps.Keys(v.data()))
+	all := maps.Clone(v.s.Data)
+	if v.editing {
+		all = maps.Clone(v.staged)
+		for k := range v.s.Data {
+			all[k] = true
+		}
+	}
+	v.keys = slices.Sorted(maps.Keys(all))
 	v.shown = make([]bool, len(v.keys))
 	for i, k := range v.keys {
 		v.shown[i] = shown[k]
@@ -74,11 +82,17 @@ func (v secretView) refreshKeys() secretView {
 	return v
 }
 
-// stagedKeys gives the sorted keys whose staged value is not the value that was read.
+// stagedKeys gives the sorted keys whose staged value is not the value that was read, and the
+// deleted keys.
 func (v secretView) stagedKeys() []string {
 	var out []string
 	for k := range v.staged {
 		if v.changed(k) {
+			out = append(out, k)
+		}
+	}
+	for k := range v.s.Data {
+		if v.deleted(k) {
 			out = append(out, k)
 		}
 	}
@@ -87,10 +101,45 @@ func (v secretView) stagedKeys() []string {
 }
 
 // changed reports whether the staged value of k is not the value that was read. An edit back to
-// the old value is not a change.
+// the old value is not a change. A deleted key is changed too: a value can be null, so the
+// presence counts, not only the value.
 func (v secretView) changed(k string) bool {
 	old, ok := v.s.Data[k]
-	return !ok || !reflect.DeepEqual(old, v.staged[k])
+	val, staged := v.staged[k]
+	return !ok || !staged || !reflect.DeepEqual(old, val)
+}
+
+// deleted reports whether k is a key of the version that was read that edit mode deleted.
+func (v secretView) deleted(k string) bool {
+	_, read := v.s.Data[k]
+	_, staged := v.staged[k]
+	return v.editing && read && !staged
+}
+
+// toggleDelete deletes the key at the cursor, or undoes the delete of a deleted key: the value
+// that was read comes back, also when the key had a staged change before the delete. A key that
+// edit mode added goes out of the list: it was never written.
+//
+// Deviation from the web UI: the web UI removes the row at once, with no undo. Here the delete is
+// staged and marked, as change and add are, so that the save question can list it and the user can
+// undo it before the save.
+func (v secretView) toggleDelete() secretView {
+	if len(v.keys) == 0 {
+		return v
+	}
+	k := v.keys[v.cursor]
+	// A copy of the view can hold the old map, so the delete makes a new one.
+	v.staged = maps.Clone(v.staged)
+	if v.deleted(k) {
+		v.staged[k] = v.s.Data[k]
+	} else {
+		delete(v.staged, k)
+	}
+	v = v.refreshKeys()
+	if i := slices.Index(v.keys, k); i >= 0 {
+		v.cursor = i
+	}
+	return v
 }
 
 // added reports whether k is a key that edit mode added: it is not in the version that was read.
@@ -99,10 +148,12 @@ func (v secretView) added(k string) bool {
 	return !ok
 }
 
-// marker gives the edit mode marker of keys[i]: "+ " for an added key, "~ " for a changed key,
-// else 2 spaces.
+// marker gives the edit mode marker of keys[i]: "+ " for an added key, "- " for a deleted key,
+// "~ " for a changed key, else 2 spaces.
 func (v secretView) marker(i int) string {
 	switch k := v.keys[i]; {
+	case v.deleted(k):
+		return "- "
 	case v.added(k):
 		return "+ "
 	case v.changed(k):
@@ -117,12 +168,13 @@ func (v secretView) hasChanges() bool {
 	return len(v.stagedKeys()) > 0 || v.ed != nil && (v.ed.added || v.ed.text() != v.ed.start)
 }
 
-// data gives the values that the key list shows and copies: the staged values in edit mode.
-func (v secretView) data() map[string]any {
-	if v.editing {
-		return v.staged
+// valueOf gives the value of k that the key list shows and copies: the staged value in edit mode,
+// and the value that was read for a deleted key.
+func (v secretView) valueOf(k string) any {
+	if val, ok := v.staged[k]; v.editing && ok {
+		return val
 	}
-	return v.s.Data
+	return v.s.Data[k]
 }
 
 // editKey handles a key in edit mode that view mode does not share. It reports whether it
@@ -136,7 +188,13 @@ func (v secretView) editKey(msg tea.KeyPressMsg) (secretView, bool) {
 		if len(v.keys) == 0 {
 			return v, true
 		}
+		if k := v.keys[v.cursor]; v.deleted(k) {
+			v.note = cutMiddle(clean(k), keyMax) + " is deleted; d to undo"
+			return v, true
+		}
 		return v.openEditor(), true
+	case key.Matches(msg, keyDelete):
+		return v.toggleDelete(), true
 	case key.Matches(msg, keyNew):
 		return v.openAdd(), true
 	case key.Matches(msg, keySave):
@@ -406,6 +464,7 @@ const (
 	askLeave           // h or ← in edit mode: discard the changes and go back to the tree
 	askQuit            // q or ctrl+c: quit and lose the changes
 	askSave            // s: write the staged changes
+	askEmpty           // y to askSave when no key is left: write a version with no keys
 )
 
 // askResult is the answer to a question.
@@ -428,12 +487,17 @@ func (v secretView) askLines(width int) []string {
 		out := []string{cut("Save version "+strconv.Itoa(v.s.Version+1)+"?", width), ""}
 		for _, k := range v.stagedKeys() {
 			what := "  changed  "
-			if v.added(k) {
+			switch {
+			case v.deleted(k):
+				what = "  deleted  "
+			case v.added(k):
 				what = "  added    "
 			}
 			out = append(out, cut(what+cutMiddle(clean(k), keyMax), width))
 		}
 		return out
+	case askEmpty:
+		return wrap("Version "+strconv.Itoa(v.s.Version+1)+" will have no keys. Save it? y/N", width)
 	}
 	return nil
 }
