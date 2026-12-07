@@ -105,6 +105,7 @@ hidden until you show them. Nothing is written before you press `s` and then `y`
 |---|---|
 | `j`/`k`, `↓`/`↑` | move the cursor |
 | `enter` | open the editor for the value at the cursor |
+| `n` | add a key: type the name, `enter`, then the value |
 | `a` | show all values; when all are shown, hide all |
 | `y` | copy the staged value at the cursor to the clipboard |
 | `s` | save. It asks for confirmation. With no change: "nothing to save" |
@@ -116,7 +117,7 @@ hidden until you show them. Nothing is written before you press `s` and then `y`
 In a question, `y` is yes and every other key is no. In the quit question, a second `ctrl+c` also
 quits.
 
-A changed key has a `~` before its name. There is no show key for one value in edit mode: the
+A changed key has a `~` before its name, and an added key a `+`. There is no show key for one value in edit mode: the
 editor shows the value in clear text.
 
 A string with no line break opens in a one-line editor. A string with a line break, and every
@@ -134,7 +135,10 @@ the text must be valid JSON when you stage it. A string stays a string: the text
 In an editor, all keys are typed, also `q` and `?`. Use `ctrl+c` to quit. You can paste text.
 Shown values do not hide while an editor is open.
 
-`s` asks "Save version N+1?" and lists the keys that changed. It shows only the key names, never
+A new key has a string value. Its name must not be empty, and the secret must not have a key with
+that name. `esc` in the name or the value cancels the new key.
+
+`s` asks "Save version N+1?" and lists the keys that changed or were added. It shows only the key names, never
 a value. `y` writes. Every other key cancels and writes nothing. One save writes one new version of
 the whole secret, as the OpenBao web UI does. lazybao sends the version that you read as `cas`, so
 OpenBao refuses the write when somebody else wrote a newer version. lazybao never merges changes.

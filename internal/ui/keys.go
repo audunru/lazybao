@@ -19,6 +19,7 @@ var (
 	keyShowAll   = key.NewBinding(key.WithKeys("a"))
 	keyCopy      = key.NewBinding(key.WithKeys("y"))
 	keyEdit      = key.NewBinding(key.WithKeys("e"))
+	keyNew       = key.NewBinding(key.WithKeys("n"))
 	keySave      = key.NewBinding(key.WithKeys("s"))
 	keyDiscard   = key.NewBinding(key.WithKeys("esc"))
 	keyHelp      = key.NewBinding(key.WithKeys("?"))
@@ -75,11 +76,11 @@ var (
 	}
 	// Edit mode. enter opens the editor of the value at the cursor.
 	editShortHelp = []key.Binding{
-		withHelp(keyEnter, "enter", "edit"), withHelp(keySave, "s", "save"), withHelp(keyDiscard, "esc", "discard"),
+		withHelp(keyEnter, "enter", "edit"), withHelp(keyNew, "n", "add key"), withHelp(keySave, "s", "save"), withHelp(keyDiscard, "esc", "discard"),
 		withHelp(keyHelp, "?", "more"), withHelp(keyQuit, "q", "quit"),
 	}
 	editFullHelp = []key.Binding{
-		withHelp(keyDown, "j/k", "move"), withHelp(keyEnter, "enter", "edit"),
+		withHelp(keyDown, "j/k", "move"), withHelp(keyEnter, "enter", "edit"), withHelp(keyNew, "n", "add key"),
 		withHelp(keyShowAll, "a", "show all"), withHelp(keyCopy, "y", "copy"), withHelp(keySave, "s", "save"),
 		withHelp(keyDiscard, "esc", "discard"), withHelp(keyClose, "h/←", "back"),
 		withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
@@ -88,6 +89,10 @@ var (
 	lineEditorHelp = []key.Binding{
 		withHelp(keyEnter, "enter", "stage"), withHelp(keyToArea, "ctrl+e", "text area"),
 		withHelp(keyEraseAll, "ctrl+u", "erase"), withHelp(keyCancel, "esc", "cancel"), withHelp(keyCtrlC, "ctrl+c", "quit"),
+	}
+	nameEditorHelp = []key.Binding{
+		withHelp(keyEnter, "enter", "ok"), withHelp(keyEraseAll, "ctrl+u", "erase"), withHelp(keyCancel, "esc", "cancel"),
+		withHelp(keyCtrlC, "ctrl+c", "quit"),
 	}
 	areaEditorHelp = []key.Binding{
 		withHelp(keyStageArea, "ctrl+d", "stage"), withHelp(keyCancel, "esc", "cancel"), withHelp(keyCtrlC, "ctrl+c", "quit"),

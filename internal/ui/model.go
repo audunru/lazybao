@@ -349,15 +349,17 @@ func (m model) bindings() []key.Binding {
 		return connectingHelp
 	case m.state == login:
 		return loginHelp
-	case m.browse.focus == keysFocus && !m.browse.sec.hasKeys() && all:
+	case m.browse.focus == keysFocus && !m.browse.sec.hasKeys() && !m.browse.sec.editing && all:
 		return noKeysFullHelp
-	case m.browse.focus == keysFocus && !m.browse.sec.hasKeys():
+	case m.browse.focus == keysFocus && !m.browse.sec.hasKeys() && !m.browse.sec.editing:
 		return noKeysShortHelp
 	case m.browse.focus == keysFocus && m.browse.sec.ask != askNone:
 		return askHelp
 	case m.browse.focus == keysFocus && m.browse.sec.saving:
 		// While a save runs, only ctrl+c does something.
 		return connectingHelp
+	case m.browse.focus == keysFocus && m.browse.sec.editorOpen() && m.browse.sec.ed.newName:
+		return nameEditorHelp
 	case m.browse.focus == keysFocus && m.browse.sec.editorOpen() && m.browse.sec.ed.multi:
 		return areaEditorHelp
 	case m.browse.focus == keysFocus && m.browse.sec.editorOpen():

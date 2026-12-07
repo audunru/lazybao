@@ -67,15 +67,16 @@ func TestEditDeletedSecret(t *testing.T) {
 	}
 }
 
+// A secret without keys starts edit mode too: a key can be added.
 func TestEditNoKeys(t *testing.T) {
 	_, tm, f := openSecret(t, secrets(map[string]bao.Secret{"app/db": {Version: 1}}))
 	f.waitFor(t, "no keys")
 	tm.Send(keyE)
-	f.waitFor(t, "no keys to edit")
+	f.waitFor(t, "version 1 · edit · 0 staged")
+	// enter with no key at the cursor does nothing.
+	tm.Send(enter)
+	f.waitFor(t, "n add key")
 	finish(t, tm, keyQ)
-	if f.anyContains("· edit") {
-		t.Error("edit mode started on a secret without keys")
-	}
 }
 
 func TestEditEscWithoutChangesLeaves(t *testing.T) {
