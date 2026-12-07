@@ -197,6 +197,8 @@ func (v secretView) editKey(msg tea.KeyPressMsg) (secretView, bool) {
 		return v.toggleDelete(), true
 	case key.Matches(msg, keyNew):
 		return v.openAdd(), true
+	case key.Matches(msg, keyJSON):
+		return v.openJSON(), true
 	case key.Matches(msg, keySave):
 		if len(v.stagedKeys()) == 0 {
 			v.note = "nothing to save"
@@ -222,7 +224,7 @@ const notValidJSON = "not valid JSON"
 // the explicit request for the value. The bubbles models remove the control characters from all
 // text that goes in (SetValue, keys and paste), so no control sequence reaches the terminal.
 type editor struct {
-	key  string          // "" in the editor of the name of a new key
+	key  string          // "" in the editor of the name of a new key and in the JSON editor
 	line textinput.Model // the editor of a string with no "\n"
 	area textarea.Model  // the editor of every other value, when multi is true
 	// json is true for a value that is not a string: its text must parse as JSON.
@@ -230,8 +232,10 @@ type editor struct {
 	// newName is true in the editor of the name of a new key: enter checks the name and opens the
 	// value editor of the new key. added is true in that value editor.
 	newName, added bool
-	start          string // the text that the editor opened with
-	errText        string // the message under the editor
+	// whole is true in the JSON editor: the text is the whole staged data as one JSON object.
+	whole   bool
+	start   string // the text that the editor opened with
+	errText string // the message under the editor
 }
 
 // text gives the text in the editor.
@@ -283,6 +287,31 @@ func (v secretView) openEditor() secretView {
 	} else {
 		e.toArea(text)
 	}
+	e.start = e.text()
+	v.ed = e
+	return v
+}
+
+// openJSON opens the JSON editor: the whole staged data as one JSON object in a text area, with
+// sorted keys and an indent of 2 spaces. As the editor of a value, it shows the values in clear
+// text. A text with U+FFFD opens no editor, for the reason in openEditor (the JSON text escapes the
+// control characters).
+//
+// Deviations from the web UI: J opens it only in edit mode, as the scope of issue #10. ctrl+d, not
+// a toggle, goes back to the key list, and there is no save from the JSON editor: the text area
+// gets all letters, s too. The save is s in the key list, after ctrl+d staged the JSON.
+func (v secretView) openJSON() secretView {
+	text, err := valueText(v.staged)
+	if err != nil {
+		v.note = "cannot edit as JSON"
+		return v
+	}
+	if strings.ContainsFunc(text, editorChanges) {
+		v.note = "cannot edit as JSON: the editor would change characters in it"
+		return v
+	}
+	e := &editor{whole: true}
+	e.toArea(text)
 	e.start = e.text()
 	v.ed = e
 	return v
@@ -380,6 +409,9 @@ func (v secretView) stage() secretView {
 		v.ed = nil
 		return v
 	}
+	if e.whole {
+		return v.stageJSON(e)
+	}
 	var val any = text
 	if e.json {
 		var err error
@@ -396,6 +428,96 @@ func (v secretView) stage() secretView {
 	v = v.refreshKeys()
 	v.cursor = slices.Index(v.keys, e.key)
 	return v
+}
+
+// stageJSON puts the object in the text of the JSON editor e in staged. Text that does not parse
+// as an object keeps the editor open with a message that has the line and column, never a part of
+// the text. A key that the object does not have is deleted. A key whose value has the JSON of its
+// staged value keeps that value, so that its type stays (a value that the user did not edit does
+// not change). A deleted key compares with the value that was read. A duplicate key: the last one
+// wins, as JSON.parse in the web UI.
+func (v secretView) stageJSON(e editor) secretView {
+	obj, err := parseJSONObject(e.text())
+	if err != nil {
+		e.errText = err.Error()
+		v.ed = &e
+		return v
+	}
+	staged := make(map[string]any, len(obj))
+	for k, val := range obj {
+		staged[k] = val
+		old, ok := v.staged[k]
+		if !ok {
+			old, ok = v.s.Data[k]
+		}
+		if ok && sameJSON(old, val) {
+			staged[k] = old
+		}
+	}
+	v.staged = staged
+	v.ed = nil
+	return v.refreshKeys()
+}
+
+// sameJSON reports whether parsed, a value from parseJSONValue, is the value old after a JSON
+// round trip.
+func sameJSON(old, parsed any) bool {
+	if s, ok := old.(string); ok {
+		return parsed == s
+	}
+	text, err := valueText(old)
+	if err != nil {
+		return false
+	}
+	back, err := parseJSONValue(text)
+	return err == nil && reflect.DeepEqual(back, parsed)
+}
+
+// jsonError is a JSON text that is not an object. It holds the position, never a part of the
+// text: the error of the decoder quotes the character that it refused.
+type jsonError struct {
+	line, col int  // 1-based; the column counts runes
+	notObject bool // the text is valid JSON, but not an object
+}
+
+func (e jsonError) Error() string {
+	if e.notObject {
+		return "the JSON is not an object"
+	}
+	return notValidJSON + " at line " + strconv.Itoa(e.line) + ", column " + strconv.Itoa(e.col)
+}
+
+// at gives the jsonError of the byte at off in s.
+func at(s string, off int) jsonError {
+	off = max(min(off, len(s)), 0)
+	before := s[:off]
+	start := strings.LastIndexByte(before, '\n') + 1
+	return jsonError{line: strings.Count(before, "\n") + 1, col: utf8.RuneCountInString(before[start:]) + 1}
+}
+
+// parseJSONObject parses s as one JSON object, with numbers as json.Number as parseJSONValue. The
+// error is a jsonError.
+func parseJSONObject(s string) (map[string]any, error) {
+	dec := json.NewDecoder(strings.NewReader(s))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		var se *json.SyntaxError
+		if errors.As(err, &se) {
+			// Offset is after the byte that the decoder refused.
+			return nil, at(s, int(se.Offset)-1)
+		}
+		return nil, at(s, len(s))
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		rest := s[dec.InputOffset():]
+		return nil, at(s, len(s)-len(strings.TrimLeft(rest, " \t\r\n")))
+	}
+	obj, ok := v.(map[string]any)
+	if !ok {
+		return nil, jsonError{notObject: true}
+	}
+	return obj, nil
 }
 
 // parseJSONValue parses s as one JSON value. Numbers stay json.Number, so that their text stays
@@ -438,6 +560,8 @@ func (v secretView) editorLines(width int) []string {
 	e := v.ed
 	title := "edit " + cutMiddle(clean(e.key), keyMax)
 	switch {
+	case e.whole:
+		title = "edit as JSON"
 	case e.newName:
 		title = "add a key: name"
 	case e.added:
@@ -586,12 +710,16 @@ func (v secretView) checked(s bao.Secret, err error) secretView {
 // the open editor when its text changed.
 func (v secretView) changedKeys() []string {
 	keys := v.stagedKeys()
-	if v.ed != nil && (v.ed.added || !v.ed.newName && v.ed.text() != v.ed.start) && !slices.Contains(keys, v.ed.key) {
+	if v.ed != nil && !v.ed.whole && (v.ed.added || !v.ed.newName && v.ed.text() != v.ed.start) && !slices.Contains(keys, v.ed.key) {
 		keys = append(keys, v.ed.key)
 		slices.Sort(keys)
 	}
 	for i, k := range keys {
 		keys[i] = cutMiddle(clean(k), keyMax)
+	}
+	if v.ed != nil && v.ed.whole && v.ed.text() != v.ed.start {
+		// The JSON editor has no key: its text can change many keys.
+		keys = append(keys, "the JSON text")
 	}
 	return keys
 }

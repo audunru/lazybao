@@ -20,6 +20,7 @@ var (
 	keyCopy      = key.NewBinding(key.WithKeys("y"))
 	keyEdit      = key.NewBinding(key.WithKeys("e"))
 	keyNew       = key.NewBinding(key.WithKeys("n"))
+	keyJSON      = key.NewBinding(key.WithKeys("J"))
 	keySave      = key.NewBinding(key.WithKeys("s"))
 	keyDelete    = key.NewBinding(key.WithKeys("d"))
 	keyDiscard   = key.NewBinding(key.WithKeys("esc"))
@@ -81,12 +82,13 @@ var (
 	}
 	// Edit mode. enter opens the editor of the value at the cursor.
 	editShortHelp = []key.Binding{
-		withHelp(keyEnter, "enter", "edit"), withHelp(keyNew, "n", "add key"), withHelp(keySave, "s", "save"), withHelp(keyDiscard, "esc", "discard"),
-		withHelp(keyHelp, "?", "more"), withHelp(keyQuit, "q", "quit"),
+		withHelp(keyEnter, "enter", "edit"), withHelp(keyNew, "n", "add key"), withHelp(keyJSON, "J", "json"),
+		withHelp(keySave, "s", "save"), withHelp(keyDiscard, "esc", "discard"), withHelp(keyHelp, "?", "more"),
+		withHelp(keyQuit, "q", "quit"),
 	}
 	editFullHelp = []key.Binding{
 		withHelp(keyDown, "j/k", "move"), withHelp(keyEnter, "enter", "edit"), withHelp(keyNew, "n", "add key"),
-		withHelp(keyDelete, "d", "delete/undo"), withHelp(keyShowAll, "a", "show all"), withHelp(keyCopy, "y", "copy"), withHelp(keySave, "s", "save"),
+		withHelp(keyJSON, "J", "json"), withHelp(keyDelete, "d", "delete/undo"), withHelp(keyShowAll, "a", "show all"), withHelp(keyCopy, "y", "copy"), withHelp(keySave, "s", "save"),
 		withHelp(keyDiscard, "esc", "discard"), withHelp(keyClose, "h/←", "back"),
 		withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
 	}
