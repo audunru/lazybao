@@ -349,6 +349,10 @@ func (m model) bindings() []key.Binding {
 		return connectingHelp
 	case m.state == login:
 		return loginHelp
+	case m.browse.focus == keysFocus && m.browse.sec.isEmpty() && !m.browse.sec.editing && all:
+		return m.withoutEdit(emptyFullHelp)
+	case m.browse.focus == keysFocus && m.browse.sec.isEmpty() && !m.browse.sec.editing:
+		return m.withoutEdit(emptyShortHelp)
 	case m.browse.focus == keysFocus && !m.browse.sec.hasKeys() && !m.browse.sec.editing && all:
 		return noKeysFullHelp
 	case m.browse.focus == keysFocus && !m.browse.sec.hasKeys() && !m.browse.sec.editing:

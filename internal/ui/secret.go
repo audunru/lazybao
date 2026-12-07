@@ -145,6 +145,12 @@ func (v secretView) hideAll() secretView {
 	return v
 }
 
+// isEmpty reports whether the view shows a secret without keys: e starts edit mode, and n adds a
+// key there.
+func (v secretView) isEmpty() bool {
+	return !v.loading && v.errText == "" && !v.s.Destroyed && !v.s.Deleted && len(v.keys) == 0
+}
+
 // hasKeys reports whether the view has keys to move in, show and copy.
 func (v secretView) hasKeys() bool {
 	return !v.loading && v.errText == "" && !v.s.Destroyed && !v.s.Deleted && len(v.keys) > 0

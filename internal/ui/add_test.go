@@ -145,3 +145,14 @@ func TestAddKeyNameTakesQPasteAndHelp(t *testing.T) {
 	f.waitFor(t, "· edit · 1 staged")
 	quitWithChanges(t, tm)
 }
+
+// A new key whose value editor is open is a change, also with an empty value: ctrl+c asks.
+func TestAddKeyValueEditorAsksQuit(t *testing.T) {
+	_, tm, f := openAddName(t)
+	typeText(tm, "api")
+	tm.Send(enter)
+	f.waitFor(t, "add api")
+	tm.Send(ctrlC)
+	f.waitFor(t, askQuitText)
+	finish(t, tm, ctrlC)
+}

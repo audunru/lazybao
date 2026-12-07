@@ -22,9 +22,10 @@ type mountsMsg struct {
 	err    error
 }
 
-// listMsg is the result of List for a mount or a folder. gen is the login that asked for it.
+// listMsg is the result of List for a mount or a folder. gen is the login that asked for it, seq
+// the number of the LIST of the node (node.lists).
 type listMsg struct {
-	gen         int
+	gen, seq    int
 	mount, path string
 	keys        []string
 	err         error
@@ -166,7 +167,7 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 			return b, nil
 		}
 		n := b.tree.find(msg.mount, msg.path)
-		if n == nil {
+		if n == nil || msg.seq != n.lists {
 			return b, nil
 		}
 		b.keep(func() {
@@ -204,11 +205,11 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 		}
 		wasNew := b.sec.isNew
 		b.sec = b.sec.saved(msg.version, msg.err).scroll(b.secretSize())
+		var cmds []tea.Cmd
 		if wasNew && msg.err == nil {
-			b.showSaved()
+			cmds = append(cmds, b.showSaved())
 		}
 		var be *bao.Error
-		var cmds []tea.Cmd
 		switch denied := errors.As(msg.err, &be) && be.Kind == bao.Denied; {
 		case denied && b.saveGen != b.gen:
 			// The save had the token of the login before. The new token was checked at its login.
@@ -678,23 +679,30 @@ func (b browse) isSecret(mount, path string) bool {
 
 // showSaved adds the secret that a save made at a new path to the tree, with the folders above
 // it, and moves the cursor to it. The server has them now, so they are not typed. The filter
-// clears, as after g, so that the row is visible.
-func (b *browse) showSaved() {
+// clears, as after g, so that the row is visible. A LIST of a folder above it that runs can have
+// started before the write, and its result would remove the new node: the command lists that
+// folder again, and the result of the old LIST is dropped.
+func (b *browse) showSaved() tea.Cmd {
 	b.filter.Reset()
 	n := b.tree.ensure(b.sec.mount, b.sec.path)
 	if n == nil {
-		return
+		return nil
 	}
+	var cmds []tea.Cmd
 	for p := n; p != nil; p = p.parent {
 		p.typed = false
 		if p != n {
 			p.open = true
+		}
+		if p.state == loading {
+			cmds = append(cmds, b.list(p))
 		}
 	}
 	if i := index(b.rows(), n); i >= 0 {
 		b.cursor = i
 	}
 	b.scroll()
+	return tea.Batch(cmds...)
 }
 
 // list starts the LIST of n. The result goes to the node with the same mount and path, also when
@@ -702,10 +710,11 @@ func (b *browse) showSaved() {
 // remove it, also when its LIST fails or a new login drops the result.
 func (b browse) list(n *node) tea.Cmd {
 	n.typed = false
-	c, ctx, gen, mount, path := b.client, b.ctx, b.gen, n.mount, n.path
+	n.lists++
+	c, ctx, gen, seq, mount, path := b.client, b.ctx, b.gen, n.lists, n.mount, n.path
 	return func() tea.Msg {
 		keys, err := c.List(ctx, mount, path)
-		return listMsg{gen: gen, mount: mount, path: path, keys: keys, err: err}
+		return listMsg{gen: gen, seq: seq, mount: mount, path: path, keys: keys, err: err}
 	}
 }
 

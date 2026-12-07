@@ -114,7 +114,7 @@ func (v secretView) marker(i int) string {
 // hasChanges reports whether edit mode has changes that leave or quit would lose: staged values,
 // or a changed text in the open editor.
 func (v secretView) hasChanges() bool {
-	return len(v.stagedKeys()) > 0 || v.ed != nil && v.ed.text() != v.ed.start
+	return len(v.stagedKeys()) > 0 || v.ed != nil && (v.ed.added || v.ed.text() != v.ed.start)
 }
 
 // data gives the values that the key list shows and copies: the staged values in edit mode.
@@ -522,7 +522,7 @@ func (v secretView) checked(s bao.Secret, err error) secretView {
 // the open editor when its text changed.
 func (v secretView) changedKeys() []string {
 	keys := v.stagedKeys()
-	if v.ed != nil && !v.ed.newName && v.ed.text() != v.ed.start && !slices.Contains(keys, v.ed.key) {
+	if v.ed != nil && (v.ed.added || !v.ed.newName && v.ed.text() != v.ed.start) && !slices.Contains(keys, v.ed.key) {
 		keys = append(keys, v.ed.key)
 		slices.Sort(keys)
 	}

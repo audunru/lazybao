@@ -103,7 +103,16 @@ var (
 	}
 	// A question. Every key is an answer, so it has one list.
 	askHelp = []key.Binding{withHelp(keyYes, "y", "yes"), withHelp(keyAny, "any other key:", "no")}
-	// The secret without keys: loading, failed, deleted, destroyed or empty.
+	// A secret without keys that e can edit.
+	emptyShortHelp = []key.Binding{
+		withHelp(keyEdit, "e", "edit"), withHelp(keyBack, "h", "back"), withHelp(keyHelp, "?", "more"),
+		withHelp(keyQuit, "q", "quit"),
+	}
+	emptyFullHelp = []key.Binding{
+		withHelp(keyEdit, "e", "edit"), withHelp(keyBack, "h/←/esc", "back"), withHelp(keyHelp, "?", "less"),
+		withHelp(keyQuit, "q", "quit"),
+	}
+	// The secret without keys: loading, failed, deleted or destroyed.
 	noKeysShortHelp = []key.Binding{withHelp(keyBack, "h", "back"), withHelp(keyQuit, "q", "quit")}
 	noKeysFullHelp  = []key.Binding{
 		withHelp(keyBack, "h/←/esc", "back"), withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),

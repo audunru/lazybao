@@ -1,7 +1,9 @@
 package ui_test
 
 import (
+	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -178,5 +180,51 @@ func TestNewPathReadOnly(t *testing.T) {
 	// The next key clears the note.
 	tm.Send(keyJ)
 	f.waitFor(t, "g go to path")
+	finish(t, tm, keyQ)
+}
+
+// A LIST of the parent folder that started before the save comes back after it, without the new
+// secret. Its result is dropped: the folder is listed again after the save, and the new secret
+// stays in the tree.
+func TestNewPathOldListKeepsNode(t *testing.T) {
+	release, done := make(chan struct{}), make(chan struct{})
+	var appLists atomic.Int32
+	c := browseClient(nil, func(_ context.Context, _, path string) ([]string, error) {
+		switch {
+		case path == "":
+			return []string{"app/"}, nil
+		case appLists.Add(1) == 1:
+			// The first LIST of app/ started before the write, so it does not have new1.
+			defer close(done)
+			<-release
+			return []string{"db"}, nil
+		}
+		return []string{"db", "new1"}, nil
+	})
+	tm, f := startWith(t, c, ui.Options{Mounts: []string{"secret"}})
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "app/")
+	tm.Send(keyJ)
+	tm.Send(enter)
+	f.waitFor(t, "loading…")
+	newPath(tm, "secret/app/new1")
+	tm.Send(enter)
+	addKey(t, tm, f, "api", "VAL-API")
+	tm.Send(keyS)
+	f.waitFor(t, "Save version 1?")
+	tm.Send(keyY)
+	f.waitFor(t, "saved version 1")
+	waitCalls(t, c, 3)
+	f.waitFor(t, "        db")
+	close(release)
+	<-done
+	tm.Send(keyH)
+	f.waitFor(t, ">       new1")
+	// More keys give the old result time to come back; the row stays.
+	tm.Send(keyK)
+	tm.Send(keyJ)
+	f.waitFor(t, ">       new1")
+	f.waitFor(t, "        db")
 	finish(t, tm, keyQ)
 }
