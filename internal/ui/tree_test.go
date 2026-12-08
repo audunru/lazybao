@@ -45,6 +45,10 @@ func TestRowsMessages(t *testing.T) {
 	}{
 		{"empty", func(tr *tree, s *node) { tr.merge(s, nil) }, []string{"0:secret/", "1:no secrets"}},
 		{"loading", func(_ *tree, s *node) { s.state = loading }, []string{"0:secret/", "1:loading…"}},
+		{"loading with children", func(tr *tree, s *node) {
+			tr.merge(s, []string{"db"})
+			s.state = loading
+		}, []string{"0:secret/", "1:db"}},
 		{"failed with children", func(tr *tree, s *node) {
 			tr.ensure("secret", "x/")
 			s.state, s.errText = failed, "permission denied"

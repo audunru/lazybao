@@ -97,7 +97,7 @@ func TestMountsErrorShowsHint(t *testing.T) {
 	})
 }
 
-func TestOpenLoadsOnce(t *testing.T) {
+func TestOpenLoadsAgain(t *testing.T) {
 	c := browseClient([]string{"secret"}, listing(map[string][]string{"": {"app/", "db"}}))
 	tm, f := start(t, c)
 	f.waitFor(t, "secret/")
@@ -111,16 +111,93 @@ func TestOpenLoadsOnce(t *testing.T) {
 	f.waitGone(t, "app/")
 	tm.Send(enter)
 	f.waitFor(t, "app/")
-	if got := c.listCalls(); !slices.Equal(got, []string{"secret/"}) {
-		t.Fatalf("listCalls = %q after open again; want [secret/]", got)
-	}
+	waitCalls(t, c, 2)
+	tm.Send(enter) // enter on an open and loaded node lists nothing
 	tm.Send(keyJ)
 	f.waitFor(t, "secret/app/") // the right panel shows the selected folder
 	tm.Send(keyL)
+	waitCalls(t, c, 3)
+	finish(t, tm, keyQ)
+	if got := c.listCalls(); !slices.Equal(got, []string{"secret/", "secret/", "secret/app/"}) {
+		t.Errorf("listCalls = %q; want [secret/ secret/ secret/app/]", got)
+	}
+}
+
+// gatedList gives first for the first LIST. Each later LIST waits for release, then gives
+// later and err.
+func gatedList(first, later []string, err error, release <-chan struct{}) func(context.Context, string, string) ([]string, error) {
+	var mu sync.Mutex
+	calls := 0
+	return func(context.Context, string, string) ([]string, error) {
+		mu.Lock()
+		calls++
+		n := calls
+		mu.Unlock()
+		if n == 1 {
+			return first, nil
+		}
+		<-release
+		return later, err
+	}
+}
+
+func TestReopenMergesNewList(t *testing.T) {
+	release := make(chan struct{})
+	c := browseClient([]string{"secret"}, gatedList(
+		[]string{"app/", "db", "old"}, []string{"app/", "db", "new"}, nil, release))
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "old")
+	tm.Send(keyH)
+	f.waitGone(t, "db")
+	tm.Send(enter) // the second LIST waits; the known children show, with no loading row
+	waitCalls(t, c, 2)
+	f.waitFor(t, "old")
+	if last := f.current(); strings.Contains(last, "loading") {
+		t.Errorf("a reload shows a loading row:\n%s", last)
+	}
+	tm.Send(keyJ)
+	tm.Send(keyJ)
+	f.waitFor(t, ">     db")
+	close(release)
+	f.waitFor(t, "new")
+	f.waitGone(t, "old")
+	f.waitFor(t, ">     db")
+	finish(t, tm, keyQ)
+}
+
+func TestReopenFailedListKeepsChildren(t *testing.T) {
+	release := make(chan struct{})
+	close(release)
+	c := browseClient([]string{"secret"}, gatedList([]string{"db"}, nil,
+		&bao.Error{Kind: bao.Unreachable, Op: "list the secrets"}, release))
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "db")
+	tm.Send(keyH)
+	f.waitGone(t, "db")
+	tm.Send(enter)
+	f.waitFor(t, "not reachable")
+	if last := f.current(); !strings.Contains(last, "db") {
+		t.Errorf("a failed LIST dropped the known children:\n%s", last)
+	}
+	finish(t, tm, keyQ)
+}
+
+func TestGoToLoadedFolderLists(t *testing.T) {
+	c := browseClient([]string{"secret"}, listing(map[string][]string{"": {"app/", "db"}}))
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "db")
+	goTo(tm, "secret/")
+	tm.Send(enter)
 	waitCalls(t, c, 2)
 	finish(t, tm, keyQ)
-	if got := c.listCalls(); !slices.Equal(got, []string{"secret/", "secret/app/"}) {
-		t.Errorf("listCalls = %q; want [secret/ secret/app/]", got)
+	if got := c.listCalls(); !slices.Equal(got, []string{"secret/", "secret/"}) {
+		t.Errorf("listCalls = %q; want [secret/ secret/]", got)
 	}
 }
 
@@ -172,11 +249,11 @@ func TestLateListAfterClose(t *testing.T) {
 	f.waitGone(t, "loading…")
 	close(release)
 	time.Sleep(50 * time.Millisecond) // time for the late result to reach the model
-	tm.Send(enter)
+	tm.Send(enter)                    // lists again; the late result of the first LIST is dropped
 	f.waitFor(t, "app/")
 	finish(t, tm, keyQ)
-	if got := c.listCalls(); !slices.Equal(got, []string{"secret/"}) {
-		t.Errorf("listCalls = %q; want [secret/]", got)
+	if got := c.listCalls(); !slices.Equal(got, []string{"secret/", "secret/"}) {
+		t.Errorf("listCalls = %q; want [secret/ secret/]", got)
 	}
 }
 
@@ -496,9 +573,8 @@ func TestGoToPlaceholderFollowsList(t *testing.T) {
 	tm.Send(enter)
 	f.waitFor(t, ">   ▾ old/")
 	tm.Send(keyK)
-	tm.Send(enter) // the LIST of secret/ waits
-	f.waitFor(t, "loading")
-	tm.Send(keyJ) // loading row
+	tm.Send(enter) // the LIST of secret/ waits; the known child old/ shows no loading row
+	waitCalls(t, c, 2)
 	tm.Send(keyJ) // old/
 	f.waitFor(t, ">   ▾ old/")
 	tm.Send(keyG)
@@ -512,8 +588,9 @@ func TestGoToPlaceholderFollowsList(t *testing.T) {
 	tm.Send(enter)
 	f.waitFor(t, "> ▾ secret/")
 	finish(t, tm, keyQ)
-	if got := c.listCalls(); !slices.Equal(got, []string{"secret/old/", "secret/"}) {
-		t.Errorf("listCalls = %q; want [secret/old/ secret/]", got)
+	// g lists secret/ again, also when it is loaded.
+	if got := c.listCalls(); !slices.Equal(got, []string{"secret/old/", "secret/", "secret/"}) {
+		t.Errorf("listCalls = %q; want [secret/old/ secret/ secret/]", got)
 	}
 }
 
@@ -654,8 +731,8 @@ func TestGoToFolderWithoutSlash(t *testing.T) {
 	f.waitFor(t, ">   ▾ app/")
 	f.waitFor(t, "types")
 	done()
-	if got := c.listCalls(); len(got) != 2 {
-		t.Errorf("listCalls = %q; want the two LISTs of openApp only", got)
+	if got := c.listCalls(); len(got) != 3 || got[2] != "secret/app/" {
+		t.Errorf("listCalls = %q; want the two LISTs of openApp and secret/app/", got)
 	}
 }
 
@@ -773,9 +850,8 @@ func TestListRemovesRowUnderCursor(t *testing.T) {
 	tm.Send(enter)
 	f.waitFor(t, ">     ap")
 	tm.Send(keyK)
-	tm.Send(enter) // the LIST of secret/ waits
-	f.waitFor(t, "loading")
-	tm.Send(keyJ) // loading row
+	tm.Send(enter) // the LIST of secret/ waits; the known child ap shows no loading row
+	waitCalls(t, c, 1)
 	tm.Send(keyJ) // ap
 	f.waitFor(t, ">     ap")
 	close(release)
