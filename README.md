@@ -45,13 +45,19 @@ lazybao reads the standard client environment variables:
 
 | Variable | Use |
 |---|---|
-| `BAO_ADDR` | The address of OpenBao. Default: `http://127.0.0.1:8200`. |
+| `BAO_ADDR` | The address of OpenBao. Default: `https://127.0.0.1:8200`. |
 | `BAO_TOKEN` | The token. When it is not set, lazybao asks for the token and does not show it. |
 | `BAO_CACERT` | A CA certificate file for TLS. |
 | `BAO_SKIP_VERIFY` | Do not verify the TLS certificate. |
 | `BAO_NAMESPACE` | The namespace. |
 
 When a `BAO_*` variable is not set, the client also reads the same name with `VAULT_`.
+
+lazybao does not read `~/.vault-token`. To use the token of `bao login`:
+
+```sh
+BAO_TOKEN=$(cat ~/.vault-token) lazybao
+```
 
 After login, the top line shows the display name of the token, the time until it expires and its
 policies. It never shows the token.
