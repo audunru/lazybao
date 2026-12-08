@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
@@ -72,6 +74,44 @@ func TestLoginNarrow(t *testing.T) {
 
 func TestLoginInvalidToken(t *testing.T) {
 	_, err := login(t, integration.Addr(), "lazybao-it-invalid")
+	wantKind(t, err, bao.Denied)
+}
+
+// loginFromFile writes token to ~/.vault-token in a new home directory, starts the client with
+// FromEnv and no BAO_TOKEN, and looks up the token.
+func loginFromFile(t *testing.T, token string) (bao.TokenInfo, error) {
+	t.Helper()
+	integration.Setup(t)
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, ".vault-token"), []byte(token+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("BAO_ADDR", integration.Addr())
+	t.Setenv("BAO_TOKEN", "")
+	t.Setenv("VAULT_TOKEN", "")
+	c, err := bao.FromEnv()
+	if err != nil {
+		integration.LogErr(t, err)
+		t.Fatal("bao.FromEnv failed")
+	}
+	info, err := c.LookupSelf(context.Background())
+	integration.LogErr(t, err)
+	return info, err
+}
+
+func TestLoginTokenFile(t *testing.T) {
+	info, err := loginFromFile(t, seed.RootToken)
+	if err != nil {
+		t.Fatal("LookupSelf failed")
+	}
+	if !slices.Contains(info.Policies, "root") {
+		t.Errorf("TokenInfo = %+v; want the root policy", info)
+	}
+}
+
+func TestLoginTokenFileInvalid(t *testing.T) {
+	_, err := loginFromFile(t, "lazybao-it-invalid")
 	wantKind(t, err, bao.Denied)
 }
 

@@ -46,18 +46,19 @@ lazybao reads the standard client environment variables:
 | Variable | Use |
 |---|---|
 | `BAO_ADDR` | The address of OpenBao. Default: `https://127.0.0.1:8200`. |
-| `BAO_TOKEN` | The token. When it is not set, lazybao asks for the token and does not show it. |
+| `BAO_TOKEN` | The token. When it is not set, lazybao reads `~/.vault-token`, the file of `bao login`. When there is no token there, lazybao asks for the token and does not show it. |
 | `BAO_CACERT` | A CA certificate file for TLS. |
 | `BAO_SKIP_VERIFY` | Do not verify the TLS certificate. |
 | `BAO_NAMESPACE` | The namespace. |
 
 When a `BAO_*` variable is not set, the client also reads the same name with `VAULT_`.
 
-lazybao does not read `~/.vault-token`. To use the token of `bao login`:
-
-```sh
-BAO_TOKEN=$(cat ~/.vault-token) lazybao
-```
+lazybao does not run token helpers and does not read the CLI configuration. When `token_helper`
+is set there, the `bao` CLI does not use `~/.vault-token`, but lazybao still does. The token from
+`~/.vault-token` can be a root token from an earlier session: the top line shows its display name
+and its policies. At start, lazybao sends this token to the server at `BAO_ADDR`, also when that is
+not the server of `bao login`. The `bao` CLI does the same. To connect to another server without
+this token, set `BAO_TOKEN` or move the file.
 
 After login, the top line shows the display name of the token, the time until it expires and its
 policies. It never shows the token.
