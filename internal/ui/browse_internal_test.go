@@ -60,3 +60,12 @@ func TestDropTypedKeepsFolderListedBeforeRelogin(t *testing.T) {
 		t.Error("team/ is gone; the user opened it, so it can exist")
 	}
 }
+
+func TestPanelWidths(t *testing.T) {
+	for _, tt := range []struct{ width, left int }{{40, 24}, {80, 32}, {120, 48}} {
+		left, right := panelWidths(tt.width)
+		if left+right != tt.width || left < 24 || right < 4 || left != tt.left {
+			t.Errorf("width %d: left %d, right %d; want left %d, right %d", tt.width, left, right, tt.left, tt.width-tt.left)
+		}
+	}
+}

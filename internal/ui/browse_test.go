@@ -347,7 +347,7 @@ func TestLongMessageRowIsCut(t *testing.T) {
 	tm.Send(enter)
 	// The left panel cuts the row and marks it; the right panel shows the full text, because the
 	// cursor is on secret/.
-	f.waitFor(t, "      permission denied…│")
+	f.waitFor(t, "      permission denied · pre…│")
 	f.waitFor(t, "permission denied · press g to open a path")
 	finish(t, tm, keyQ)
 }

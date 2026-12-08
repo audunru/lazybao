@@ -619,7 +619,7 @@ func TestSaveDeniedLiveToken(t *testing.T) {
 	tm.Send(keyS)
 	f.waitFor(t, "Save version 2?")
 	tm.Send(keyY)
-	f.waitFor(t, "this token cannot write here")
+	f.waitFor(t, "this token cannot write")
 	deadline := time.Now().Add(2 * time.Second)
 	for len(c.lookups()) <= before && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
@@ -628,7 +628,7 @@ func TestSaveDeniedLiveToken(t *testing.T) {
 		t.Errorf("%d token lookups after the save; want %d", n, before+1)
 	}
 	f.waitFor(t, "· edit · 1 staged")
-	f.waitFor(t, "this token cannot write here")
+	f.waitFor(t, "this token cannot write")
 	quitWithChanges(t, tm)
 }
 
