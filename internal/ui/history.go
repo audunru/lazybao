@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"maps"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,7 +19,8 @@ import (
 const createdFormat = "Jan 02, 2006 03:04 PM"
 
 // history is the version history of the open secret. It takes the place of the key list: the
-// version list, and over it the view of one version (ver).
+// version list, and over it the view of one version (ver) or a diff (diff, over ver when it was
+// opened from there).
 //
 // Deviation from the web UI: the web UI has a menu on each row with "View version N" and "Create
 // new version from N". Here keys do the same on the row of the cursor, because the terminal has
@@ -33,7 +37,8 @@ type history struct {
 	readErr string // the text of a failed read of a version, until the next key
 	// ver is the view of one version, in the way of the view of the current version: values
 	// masked, enter shows one. It is nil while the list shows.
-	ver *secretView
+	ver  *secretView
+	diff *diffView
 }
 
 // histAct is what a version of the list opens.
@@ -41,6 +46,7 @@ type histAct int
 
 const (
 	actView histAct = iota // the view of the version
+	actDiff                // the diff of the version against the version that the user read
 )
 
 // versionsMsg is the result of Versions. gen is the login, seq the read of the secret, hseq the
@@ -68,13 +74,20 @@ func (v secretView) canHistory() bool {
 }
 
 // anyShown reports whether the history shows a value.
-func (h history) anyShown() bool { return h.ver != nil && h.ver.anyShown() }
+func (h history) anyShown() bool {
+	return h.ver != nil && h.ver.anyShown() || h.diff != nil && slices.Contains(h.diff.shown, true)
+}
 
 // hideAll gives the history with all values hidden.
 func (h history) hideAll() history {
 	if h.ver != nil {
 		ver := h.ver.hideAll()
 		h.ver = &ver
+	}
+	if h.diff != nil {
+		d := *h.diff
+		d.shown = make([]bool, len(d.keys))
+		h.diff = &d
 	}
 	return h
 }
@@ -135,6 +148,9 @@ func (b browse) historyKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	h := *b.sec.hist
 	h.readErr = ""
 	b.sec.hist = &h
+	if h.diff != nil {
+		return b.diffKey(msg), nil
+	}
 	if h.ver != nil {
 		return b.versionKey(msg)
 	}
@@ -154,8 +170,31 @@ func (b browse) historyKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 		h.cursor = max(h.cursor-1, 0)
 	case key.Matches(msg, keyShow):
 		return b.act(h.list.Versions[h.cursor], actView)
+	case key.Matches(msg, keyDiff):
+		return b.act(h.list.Versions[h.cursor], actDiff)
 	}
 	return b, nil
+}
+
+// diffKey handles a key in the diff.
+func (b browse) diffKey(msg tea.KeyPressMsg) browse {
+	h := b.sec.hist
+	d := *h.diff
+	switch {
+	case key.Matches(msg, keyBack):
+		h.diff = nil
+		return b
+	case len(d.keys) == 0:
+	case key.Matches(msg, keyDown):
+		d.cursor = min(d.cursor+1, len(d.keys)-1)
+	case key.Matches(msg, keyUp):
+		d.cursor = max(d.cursor-1, 0)
+	case key.Matches(msg, keyShow):
+		d.shown = slices.Clone(d.shown)
+		d.shown[d.cursor] = !d.shown[d.cursor]
+	}
+	h.diff = &d
+	return b
 }
 
 // versionKey handles a key in the view of one version. The view handles the keys of the view of
@@ -165,6 +204,9 @@ func (b browse) versionKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	if key.Matches(msg, keyBack) {
 		h.ver = nil
 		return b, nil
+	}
+	if key.Matches(msg, keyDiff) {
+		return b.apply(actDiff, h.ver.s), nil
 	}
 	if key.Matches(msg, keyEdit) {
 		// e edits the current version in the view of the current version. Here it is not that.
@@ -179,6 +221,10 @@ func (b browse) versionKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 
 // act opens version r with a: from the data that the view has, else after a read of the version.
 func (b browse) act(r bao.Version, a histAct) (browse, tea.Cmd) {
+	if note := b.diffRefused(); a == actDiff && note != "" {
+		b.sec.note = note
+		return b, nil
+	}
 	if s, ok := b.known(r); ok {
 		return b.apply(a, s), nil
 	}
@@ -212,12 +258,150 @@ func (b browse) apply(a histAct, s bao.Secret) browse {
 		ver := newSecretView(b.sec.mount, b.sec.path).loaded(s, nil)
 		ver.current = h.list.Current
 		h.ver = &ver
+	case actDiff:
+		base := b.sec.s
+		switch {
+		case b.diffRefused() != "":
+			b.sec.note = b.diffRefused()
+		case s.Destroyed:
+			b.sec.note = "no diff: version " + strconv.Itoa(s.Version) + " is destroyed"
+		case s.Deleted:
+			b.sec.note = "no diff: version " + strconv.Itoa(s.Version) + " is deleted"
+		case s.Version == base.Version:
+			b.sec.note = "no diff: version " + strconv.Itoa(s.Version) + " is the version that you read"
+		default:
+			d := newDiff(s, base)
+			h.diff = &d
+		}
 	}
 	return b
 }
 
+// diffRefused gives the note when the version that the user read has no data to compare with, else
+// "".
+func (b browse) diffRefused() string {
+	switch {
+	case b.sec.s.Destroyed:
+		return "no diff: version " + strconv.Itoa(b.sec.s.Version) + " is destroyed"
+	case b.sec.s.Deleted:
+		return "no diff: version " + strconv.Itoa(b.sec.s.Version) + " is deleted"
+	}
+	return ""
+}
+
+// diffView is the diff of version from against version to, the version that the user read: the
+// keys that differ, with the values masked until the user shows the values of one key.
+//
+// Deviation from the web UI: the web UI has no diff. It comes from the design (#1), and the values
+// are masked because a value may not show before the user asks for it.
+type diffView struct {
+	from, to bao.Secret
+	keys     []string // the keys that differ, sorted
+	shown    []bool
+	cursor   int
+	top      int
+}
+
+// newDiff gives the diff of from against to.
+func newDiff(from, to bao.Secret) diffView {
+	all := maps.Clone(from.Data)
+	if all == nil {
+		all = map[string]any{}
+	}
+	maps.Copy(all, to.Data)
+	d := diffView{from: from, to: to}
+	for _, k := range slices.Sorted(maps.Keys(all)) {
+		a, inFrom := from.Data[k]
+		b, inTo := to.Data[k]
+		if !inFrom || !inTo || !reflect.DeepEqual(a, b) {
+			d.keys = append(d.keys, k)
+		}
+	}
+	d.shown = make([]bool, len(d.keys))
+	return d
+}
+
+// marker gives "+ " for a key that only to has, "- " for a key that only from has, else "~ ".
+func (d diffView) marker(k string) string {
+	_, inFrom := d.from.Data[k]
+	_, inTo := d.to.Data[k]
+	switch {
+	case !inFrom:
+		return "+ "
+	case !inTo:
+		return "- "
+	}
+	return "~ "
+}
+
+// lines gives the head and the key list of the diff at width, and the first and last line of the
+// cursor key in the key list.
+func (d diffView) lines(v secretView, width int) (head, body []string, first, last int) {
+	head = wrap(clean(v.mount+"/"+v.path), width)
+	head = append(head, wrap("version "+strconv.Itoa(d.from.Version)+" → version "+strconv.Itoa(d.to.Version)+
+		" · "+strconv.Itoa(len(d.keys))+" changed", width)...)
+	head = append(head, "")
+	if len(d.keys) == 0 {
+		return append(head, "no differences"), nil, 0, 0
+	}
+	for i, k := range d.keys {
+		if i == d.cursor {
+			first = len(body)
+		}
+		cur := "  "
+		if i == d.cursor {
+			cur = "> "
+		}
+		body = append(body, wrap(cur+d.marker(k)+cutMiddle(clean(k), keyMax), width)...)
+		if d.shown[i] {
+			body = append(body, d.side(d.from, k, width)...)
+			body = append(body, d.side(d.to, k, width)...)
+		}
+		if i == d.cursor {
+			last = len(body) - 1
+		}
+	}
+	return head, body, first, last
+}
+
+// side gives the lines of the value of k in version s, under the key: none when s does not have
+// k.
+func (d diffView) side(s bao.Secret, k string, width int) []string {
+	val, ok := s.Data[k]
+	if !ok {
+		return nil
+	}
+	label := "version " + strconv.Itoa(s.Version) + ":"
+	text, err := valueText(val)
+	if err != nil {
+		text = "cannot show this value"
+	}
+	text = cleanValue(text)
+	var out []string
+	if !strings.Contains(text, "\n") {
+		for _, w := range wrap(label+" "+text, width-len(valueIndent)) {
+			out = append(out, valueIndent+w)
+		}
+		return out
+	}
+	out = append(out, valueIndent+label)
+	for l := range strings.SplitSeq(text, "\n") {
+		for _, w := range wrap(l, width-len(valueIndent)-2) {
+			out = append(out, valueIndent+"  "+w)
+		}
+	}
+	return out
+}
+
 // scroll moves top so that the cursor row is visible in a panel of width × height.
 func (h history) scroll(v secretView, width, height int) history {
+	if h.diff != nil {
+		d := *h.diff
+		head, body, first, last := d.lines(v, width)
+		d.top = fit(d.top, first, last, max(height-len(head), 1), len(body))
+		h.diff = &d
+		return h
+	}
 	if h.ver != nil {
 		ver := h.ver.scroll(width, height)
 		h.ver = &ver
@@ -230,12 +414,21 @@ func (h history) scroll(v secretView, width, height int) history {
 
 // view renders the history in width × height.
 func (h history) view(v secretView, width, height int) string {
-	if h.ver != nil {
+	var head, body []string
+	var top, rows int
+	switch {
+	case h.diff != nil:
+		var first, last int
+		head, body, first, last = h.diff.lines(v, width)
+		rows = max(height-len(head), 1)
+		top = fit(h.diff.top, first, last, rows, len(body))
+	case h.ver != nil:
 		return h.ver.view(width, height)
+	default:
+		head, body = h.lines(v, width)
+		rows = max(height-len(head), 1)
+		top = fit(h.top, h.cursor, h.cursor, rows, len(body))
 	}
-	head, body := h.lines(v, width)
-	rows := max(height-len(head), 1)
-	top := fit(h.top, h.cursor, h.cursor, rows, len(body))
 	body = body[min(top, len(body)):]
 	out := append(head, body[:min(rows, len(body))]...)
 	return strings.Join(out[:min(height, len(out))], "\n")
@@ -294,6 +487,8 @@ func (h history) lines(v secretView, width int) (head, body []string) {
 // bindings gives the help list of the history.
 func (h history) bindings(all bool) []key.Binding {
 	switch {
+	case h.diff != nil:
+		return pick(all, diffShortHelp, diffFullHelp)
 	case h.ver != nil && !h.ver.hasKeys():
 		return pick(all, noKeysShortHelp, noKeysFullHelp)
 	case h.ver != nil:

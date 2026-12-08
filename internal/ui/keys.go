@@ -20,6 +20,7 @@ var (
 	keyCopy      = key.NewBinding(key.WithKeys("y"))
 	keyEdit      = key.NewBinding(key.WithKeys("e"))
 	keyVersions  = key.NewBinding(key.WithKeys("v"))
+	keyDiff      = key.NewBinding(key.WithKeys("d"))
 	keyNew       = key.NewBinding(key.WithKeys("n"))
 	keyJSON      = key.NewBinding(key.WithKeys("J"))
 	keySave      = key.NewBinding(key.WithKeys("s"))
@@ -85,21 +86,30 @@ var (
 	}
 	// The version history: the list, and the view of one version.
 	versionsShortHelp = []key.Binding{
-		withHelp(keyShow, "enter", "view"), withHelp(keyBack, "h", "back"), withHelp(keyHelp, "?", "more"),
-		withHelp(keyQuit, "q", "quit"),
+		withHelp(keyShow, "enter", "view"), withHelp(keyDiff, "d", "diff"), withHelp(keyBack, "h", "back"),
+		withHelp(keyHelp, "?", "more"), withHelp(keyQuit, "q", "quit"),
 	}
 	versionsFullHelp = []key.Binding{
-		withHelp(keyDown, "j/k", "move"), withHelp(keyShow, "enter", "view"), withHelp(keyBack, "h/←/esc", "back"),
-		withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
+		withHelp(keyDown, "j/k", "move"), withHelp(keyShow, "enter", "view"), withHelp(keyDiff, "d", "diff"),
+		withHelp(keyBack, "h/←/esc", "back"), withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
 	}
 	oldVersionShortHelp = []key.Binding{
 		withHelp(keyShow, "enter", "show"), withHelp(keyShowAll, "a", "show all"), withHelp(keyCopy, "y", "copy"),
-		withHelp(keyBack, "h", "back"), withHelp(keyHelp, "?", "more"), withHelp(keyQuit, "q", "quit"),
+		withHelp(keyDiff, "d", "diff"), withHelp(keyBack, "h", "back"), withHelp(keyHelp, "?", "more"),
+		withHelp(keyQuit, "q", "quit"),
 	}
 	oldVersionFullHelp = []key.Binding{
 		withHelp(keyDown, "j/k", "move"), withHelp(keyShow, "enter", "show"), withHelp(keyShowAll, "a", "show all"),
-		withHelp(keyCopy, "y", "copy"), withHelp(keyBack, "h/←/esc", "back"), withHelp(keyHelp, "?", "less"),
+		withHelp(keyCopy, "y", "copy"), withHelp(keyDiff, "d", "diff"), withHelp(keyBack, "h/←/esc", "back"),
+		withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
+	}
+	diffShortHelp = []key.Binding{
+		withHelp(keyShow, "enter", "show"), withHelp(keyBack, "h", "back"), withHelp(keyHelp, "?", "more"),
 		withHelp(keyQuit, "q", "quit"),
+	}
+	diffFullHelp = []key.Binding{
+		withHelp(keyDown, "j/k", "move"), withHelp(keyShow, "enter", "show"), withHelp(keyBack, "h/←/esc", "back"),
+		withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
 	}
 	// Edit mode. enter opens the editor of the value at the cursor.
 	editShortHelp = []key.Binding{

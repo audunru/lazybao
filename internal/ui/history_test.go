@@ -229,3 +229,126 @@ func TestHistoryHideAfterIdle(t *testing.T) {
 	f.waitGone(t, "VAL-PASS-OLD")
 	finish(t, tm, keyQ)
 }
+
+// openDiff opens db with read as its current version and old as version 1, opens the history and
+// the diff of version 1.
+func openDiff(t *testing.T, read, old bao.Secret) (*teatest.TestModel, *frames) {
+	t.Helper()
+	_, tm, f := openSecretWith(t, secrets(map[string]bao.Secret{"app/db": read}), func(c *fakeClient) tea.Model {
+		c.versions = histVersions
+		c.readVersion = func(context.Context, string, string, int) (bao.Secret, error) { return old, nil }
+		return ui.New(c, ui.Options{Mounts: []string{"secret"}})
+	})
+	f.waitFor(t, "version "+strconv.Itoa(read.Version))
+	tm.Send(keyV)
+	f.waitFor(t, "> version 3")
+	down(tm, 2)
+	f.waitFor(t, "> version 1")
+	tm.Send(keyD)
+	f.waitFor(t, "version 1 → version "+strconv.Itoa(read.Version))
+	return tm, f
+}
+
+// The diff shows no value until the user shows one key, and then only the values of that key.
+func TestHistoryDiffMasked(t *testing.T) {
+	read := bao.Secret{Version: 3, Data: map[string]any{
+		"changed": "VAL-NEW-C", "added": "VAL-ADDED", "same": "VAL-SAME", "multi": "VAL-M1\nVAL-M2",
+	}}
+	old := bao.Secret{Version: 1, Data: map[string]any{
+		"changed": "VAL-OLD-C", "removed": "VAL-REMOVED", "same": "VAL-SAME", "multi": "VAL-M1",
+	}}
+	tm, f := openDiff(t, read, old)
+	f.waitFor(t, "version 1 → version 3 · 4 changed")
+	for _, row := range []string{"> + added", "  ~ changed", "  ~ multi", "  - removed"} {
+		f.waitFor(t, row)
+	}
+	if strings.Contains(f.current(), "same") {
+		t.Error("the diff lists a key that did not change")
+	}
+	noValue(t, f)
+	tm.Send(keyJ)
+	tm.Send(enter)
+	f.waitFor(t, "version 1: VAL-OLD-C")
+	f.waitFor(t, "version 3: VAL-NEW-C")
+	for _, v := range []string{"VAL-ADDED", "VAL-REMOVED", "VAL-SAME", "VAL-M"} {
+		if strings.Contains(f.current(), v) {
+			t.Errorf("the diff shows a value of a key that was not shown")
+		}
+	}
+	tm.Send(enter)
+	f.waitGone(t, "VAL-")
+	tm.Send(keyJ)
+	tm.Send(enter)
+	f.waitFor(t, "version 1: VAL-M1")
+	f.waitFor(t, "VAL-M2")
+	if strings.Contains(f.current(), "version 3: VAL") {
+		t.Error("a value with more lines is not on the lines under its label")
+	}
+	tm.Send(enter)
+	tm.Send(keyJ)
+	tm.Send(enter)
+	f.waitFor(t, "version 1: VAL-REMOVED")
+	if strings.Contains(f.current(), "version 3: ") {
+		t.Error("a removed key shows a value of version 3")
+	}
+	tm.Send(keyH)
+	f.waitFor(t, "> version 1")
+	if strings.Contains(f.current(), "VAL-") {
+		t.Error("a value shows after the diff closed")
+	}
+	finish(t, tm, keyQ)
+}
+
+func TestHistoryDiffNoDifferences(t *testing.T) {
+	data := map[string]any{"k": "VAL-K"}
+	tm, f := openDiff(t, bao.Secret{Version: 3, Data: data}, bao.Secret{Version: 1, Data: data})
+	f.waitFor(t, "version 1 → version 3 · 0 changed")
+	f.waitFor(t, "no differences")
+	finish(t, tm, keyQ)
+	noValue(t, f)
+}
+
+// d in the view of a version opens its diff without a new read, and h goes back to the view.
+func TestHistoryDiffFromVersionView(t *testing.T) {
+	c, tm, f := openHistory(t, histCurrent, ui.Options{})
+	down(tm, 2)
+	tm.Send(enter)
+	f.waitFor(t, "the current version is 3")
+	tm.Send(keyD)
+	f.waitFor(t, "version 1 → version 3 · 3 changed")
+	tm.Send(keyH)
+	f.waitFor(t, "the current version is 3")
+	if got := c.versionReadCalls(); len(got) != 1 {
+		t.Errorf("ReadVersion calls = %v; want 1", got)
+	}
+	finish(t, tm, keyQ)
+	noValue(t, f)
+}
+
+func TestHistoryDiffRefused(t *testing.T) {
+	c, tm, f := openHistory(t, histCurrent, ui.Options{})
+	tm.Send(keyD)
+	f.waitFor(t, "no diff: version 3 is the version that you read")
+	tm.Send(keyJ)
+	tm.Send(keyD)
+	f.waitFor(t, "no diff: version 2 is deleted")
+	if got := c.versionReadCalls(); len(got) != 0 {
+		t.Errorf("ReadVersion calls = %v; want none", got)
+	}
+	finish(t, tm, keyQ)
+}
+
+func TestHistoryDiffDeletedCurrent(t *testing.T) {
+	_, tm, f := openSecretWith(t, secrets(map[string]bao.Secret{"app/db": {Version: 3, Deleted: true}}),
+		func(c *fakeClient) tea.Model {
+			c.versions, c.readVersion = histVersions, histReadVersion
+			return ui.New(c, ui.Options{Mounts: []string{"secret"}})
+		})
+	f.waitFor(t, "version 3 is deleted")
+	tm.Send(keyV)
+	f.waitFor(t, "> version 3")
+	down(tm, 2)
+	tm.Send(keyD)
+	f.waitFor(t, "no diff: version 3 is deleted")
+	finish(t, tm, keyQ)
+}

@@ -82,3 +82,30 @@ func noEditValue(t *testing.T, f *frames) {
 		}
 	}
 }
+
+func TestHistoryDiffReal(t *testing.T) {
+	for name, token := range editTokens {
+		t.Run(name, func(t *testing.T) {
+			ev := seed.EditValues()
+			path := integration.EditPath(t)
+			integration.Put(t, path, map[string]any{"a": ev[0], "b": ev[1]})
+			integration.Put(t, path, map[string]any{"a": ev[2], "c": ev[3]})
+			tm, f := openRealHistory(t, token, path, 2)
+			tm.Send(keyJ)
+			f.waitFor(t, "> version 1")
+			tm.Send(keyD)
+			f.waitFor(t, "version 1 → version 2 · 3 changed")
+			for _, row := range []string{"> ~ a", "  - b", "  + c"} {
+				f.waitFor(t, row)
+			}
+			noEditValue(t, f)
+			tm.Send(enter)
+			f.waitFor(t, "version 1: "+ev[0])
+			f.waitFor(t, "version 2: "+ev[2])
+			if f.anyContains(ev[1]) || f.anyContains(ev[3]) {
+				t.Error("the diff shows a value of a key that was not shown")
+			}
+			finish(t, tm, keyQ)
+		})
+	}
+}
