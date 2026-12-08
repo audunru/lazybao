@@ -160,6 +160,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tickIn(tickEvery)
 		}
 		if msg.err != nil {
+			if errors.As(msg.err, &be) && be.Kind == bao.Denied {
+				// A denied token cannot work: enter on the empty field does not try it again.
+				m.client.SetToken("")
+			}
 			if msg.recheck {
 				// A save that runs can end on the login screen (writeMsg), so it keeps browse too.
 				m.keep = m.browse.sec.hasChanges() || m.browse.sec.saving
@@ -261,12 +265,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.browse.sec.note, m.browse.treeNote = "", ""
 			return m.resize(), nil
 		case key.Matches(msg, keyEnter) && m.state == login:
+			// enter on the empty field tries the token again after an error that is not Denied
+			// (unreachable, sealed): the client still has it.
 			token := m.input.Value()
-			if token == "" {
+			if token == "" && !m.client.HasToken() {
 				return m, nil
 			}
-			m.input.Reset()
-			m.client.SetToken(token)
+			if token != "" {
+				m.input.Reset()
+				m.client.SetToken(token)
+			}
 			m.state = connecting
 			return m, m.lookup()
 		}
@@ -350,6 +358,8 @@ func (m model) bindings() []key.Binding {
 		return askHelp
 	case m.state == connecting:
 		return connectingHelp
+	case m.state == login && m.input.Value() == "" && m.client.HasToken():
+		return retryHelp
 	case m.state == login:
 		return loginHelp
 	case m.browse.focus == keysFocus && m.browse.sec.hist != nil:
