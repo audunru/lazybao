@@ -48,8 +48,10 @@ func TestHelpFlag(t *testing.T) {
 	if code := run([]string{"--help"}, os.Stdin, &out, &errOut); code != 0 {
 		t.Fatalf("exit code = %d, want 0", code)
 	}
-	if !strings.Contains(out.String(), "Usage") {
-		t.Errorf("stdout = %q, want it to contain Usage", out.String())
+	for _, want := range []string{"Usage: lazybao [flags]", "-read-only", "BAO_ADDR", "BAO_TOKEN", "BAO_TOKEN=$(cat ~/.vault-token) lazybao"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("stdout = %q, want it to contain %q", out.String(), want)
+		}
 	}
 	if errOut.Len() != 0 {
 		t.Errorf("stderr = %q, want it empty", errOut.String())
@@ -120,16 +122,21 @@ func TestStdoutNotAFile(t *testing.T) {
 }
 
 func TestBadSettings(t *testing.T) {
-	t.Setenv("BAO_CACERT", "/nonexistent/ca.pem")
+	const marker = "MARKER-4f2a"
+	t.Setenv("BAO_CACERT", filepath.Join(t.TempDir(), marker, "ca.pem"))
 	in, out := openDevNull(t), openDevNull(t)
 	fakeTerminals(t, in, out)
 	var errOut bytes.Buffer
 	if code := run(nil, in, out, &errOut); code != 1 {
 		t.Fatalf("exit code = %d, want 1", code)
 	}
-	const want = "lazybao: the connection settings are not valid\n"
+	const want = "lazybao: the connection settings are not valid; check BAO_ADDR, BAO_CACERT, BAO_CAPATH, " +
+		"BAO_CLIENT_CERT, BAO_CLIENT_KEY and BAO_SKIP_VERIFY (or the VAULT_* names)\n"
 	if errOut.String() != want {
 		t.Errorf("stderr = %q, want %q", errOut.String(), want)
+	}
+	if strings.Contains(errOut.String(), marker) {
+		t.Error("stderr contains the setting value")
 	}
 }
 

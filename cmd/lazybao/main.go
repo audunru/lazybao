@@ -21,6 +21,25 @@ import (
 	"github.com/audunru/lazybao/internal/ui"
 )
 
+// badSettings is the text when the client cannot start from the environment.
+const badSettings = "lazybao: the connection settings are not valid; check BAO_ADDR, BAO_CACERT, BAO_CAPATH, " +
+	"BAO_CLIENT_CERT, BAO_CLIENT_KEY and BAO_SKIP_VERIFY (or the VAULT_* names)"
+
+// usageEnv is the part of --help after the flags. It follows the "Connect" table in the README.
+const usageEnv = `
+Environment:
+  BAO_ADDR         the address of OpenBao (default http://127.0.0.1:8200)
+  BAO_TOKEN        the token; when it is not set, lazybao asks for it
+  BAO_CACERT       a CA certificate file for TLS
+  BAO_SKIP_VERIFY  do not verify the TLS certificate
+  BAO_NAMESPACE    the namespace
+When a BAO_* variable is not set, the client also reads the same name with VAULT_.
+
+To use the token of 'bao login': BAO_TOKEN=$(cat ~/.vault-token) lazybao
+
+Keys: press ? in the app, or see the README.
+`
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
@@ -36,6 +55,11 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 	hideAfter := fs.Duration("hide-after", 30*time.Second, "hide shown values after this idle time")
 	readOnly := fs.Bool("read-only", false, "disable all writes")
 	hintsFile := fs.String("hints", "", "a JSON `file` with a text for each <mount>/<path>, shown on quit under each written path (default $LAZYBAO_HINTS)")
+	fs.Usage = func() {
+		_, _ = io.WriteString(fs.Output(), "lazybao is a terminal UI for OpenBao KV v2 secrets.\n\nUsage: lazybao [flags]\n\nFlags:\n")
+		fs.PrintDefaults()
+		_, _ = io.WriteString(fs.Output(), usageEnv)
+	}
 	err := fs.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
 		fs.SetOutput(stdout)
@@ -81,7 +105,8 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 	client, err := bao.FromEnv()
 	if err != nil {
 		// A fixed text: an error from the client can hold a setting that we did not check.
-		_, _ = fmt.Fprintln(stderr, "lazybao: the connection settings are not valid")
+		// The variable names are not secret, so the text names the ones to check.
+		_, _ = fmt.Fprintln(stderr, badSettings)
 		return 1
 	}
 	final, err := newProgram(ui.Safe(ui.New(client, ui.Options{Mounts: mounts, HideAfter: *hideAfter, ReadOnly: *readOnly})), stdin, stdout).Run()

@@ -53,6 +53,12 @@ lazybao reads the standard client environment variables:
 
 When a `BAO_*` variable is not set, the client also reads the same name with `VAULT_`.
 
+lazybao does not read `~/.vault-token`. To use the token of `bao login`:
+
+```sh
+BAO_TOKEN=$(cat ~/.vault-token) lazybao
+```
+
 After login, the top line shows the display name of the token, the time until it expires and its
 policies. It never shows the token.
 
