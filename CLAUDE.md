@@ -13,8 +13,7 @@ check.
 
 - No secret value and no token in output, error messages, files, temporary files, logs or panic
   output. Panic values are dropped (`internal/ui/safe.go`). Errors never wrap a request body.
-- These rules apply to all write code. The write features are not built yet, and `--read-only`
-  comes with the first one.
+- These rules apply to all write code.
 - Every write is a full write with `cas` set to the version that the user read (`cas=0` for a new
   path). Every write needs an explicit confirmation, default No. Never use PATCH. Never merge
   changes automatically.
