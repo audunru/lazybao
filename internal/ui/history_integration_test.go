@@ -3,6 +3,7 @@
 package ui_test
 
 import (
+	"maps"
 	"strconv"
 	"testing"
 
@@ -106,6 +107,71 @@ func TestHistoryDiffReal(t *testing.T) {
 				t.Error("the diff shows a value of a key that was not shown")
 			}
 			finish(t, tm, keyQ)
+		})
+	}
+}
+
+// typesTwoVersions writes the types seed data as version 1 and a changed copy as version 2 to a
+// new path. It returns the path and the data of version 1.
+func typesTwoVersions(t *testing.T) (string, map[string]any) {
+	t.Helper()
+	data := maps.Clone(seedVersion1(t, seed.Prefix+"/app/types"))
+	path := integration.EditPath(t)
+	integration.Put(t, path, data)
+	changed := maps.Clone(data)
+	changed["string"] = seed.EditValues()[0]
+	delete(changed, "number")
+	integration.Put(t, path, changed)
+	return path, data
+}
+
+// startNewVersionFrom1 opens the history of path (current version 2), starts edit mode from
+// version 1 and opens the save question.
+func startNewVersionFrom1(t *testing.T, token, path string) (*teatest.TestModel, *frames) {
+	t.Helper()
+	tm, f := openRealHistory(t, token, path, 2)
+	tm.Send(keyJ)
+	f.waitFor(t, "> version 1")
+	tm.Send(keyE)
+	f.waitFor(t, "version 2 · edit · 2 staged")
+	tm.Send(keyS)
+	f.waitFor(t, "Save version 3?")
+	return tm, f
+}
+
+// A new version from version 1 is one new version with the data and the JSON types of version 1.
+func TestHistoryRollbackReal(t *testing.T) {
+	for name, token := range editTokens {
+		t.Run(name, func(t *testing.T) {
+			path, data := typesTwoVersions(t)
+			tm, f := startNewVersionFrom1(t, token, path)
+			f.waitFor(t, "added    number")
+			f.waitFor(t, "changed  string")
+			tm.Send(keyY)
+			f.waitFor(t, "saved version 3")
+			finish(t, tm, keyQ)
+			// checkSaved compares the JSON text of each key, so a changed type fails too.
+			checkSaved(t, path, 3, data)
+		})
+	}
+}
+
+// A new version from an old one is refused when somebody wrote a version after the read.
+func TestHistoryRollbackConflictReal(t *testing.T) {
+	for name, token := range editTokens {
+		t.Run(name, func(t *testing.T) {
+			path, _ := typesTwoVersions(t)
+			tm, f := startNewVersionFrom1(t, token, path)
+			integration.Put(t, path, map[string]any{"k": seed.EditValues()[1]})
+			tm.Send(keyY)
+			f.waitFor(t, "the secret changed after you read")
+			// The staged changes stay, so ctrl+c asks first.
+			tm.Send(ctrlC)
+			f.waitFor(t, "Quit and discard the staged changes? y/N")
+			finish(t, tm, keyY)
+			if v, _ := integration.Get(t, path); v != 3 {
+				t.Errorf("version %d; want 3", v)
+			}
 		})
 	}
 }

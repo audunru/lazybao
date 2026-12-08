@@ -2,6 +2,7 @@ package ui_test
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -350,5 +351,123 @@ func TestHistoryDiffDeletedCurrent(t *testing.T) {
 	down(tm, 2)
 	tm.Send(keyD)
 	f.waitFor(t, "no diff: version 3 is deleted")
+	finish(t, tm, keyQ)
+}
+
+// e on version 1 starts edit mode with its data, against the version that was read: s and y write
+// that data with cas 3.
+func TestHistoryNewVersionFrom(t *testing.T) {
+	c, tm, f := openHistory(t, histCurrent, ui.Options{})
+	down(tm, 2)
+	tm.Send(keyE)
+	f.waitFor(t, "version 3 · edit · 3 staged")
+	for _, row := range []string{"> ~ password", "  + token", "  - username"} {
+		f.waitFor(t, row)
+	}
+	if strings.Contains(f.current(), "version history") {
+		t.Error("the history is still open in edit mode")
+	}
+	tm.Send(keyS)
+	f.waitFor(t, "Save version 4?")
+	for _, row := range []string{"changed  password", "added    token", "deleted  username"} {
+		f.waitFor(t, row)
+	}
+	tm.Send(keyY)
+	f.waitFor(t, "saved version 4")
+	w := c.writeCalls()
+	if len(w) != 1 || w[0].CAS != 3 || !reflect.DeepEqual(w[0].Data, histOld.Data) {
+		t.Errorf("%d writes; want 1 with the data of version 1 and cas 3", len(w))
+	}
+	if got := c.versionReadCalls(); !slices.Equal(got, []string{"secret/app/db@1"}) {
+		t.Errorf("ReadVersion calls = %v", got)
+	}
+	finish(t, tm, keyQ)
+	noValue(t, f)
+}
+
+// e in the view of a version needs no new read.
+func TestHistoryNewVersionFromView(t *testing.T) {
+	c, tm, f := openHistory(t, histCurrent, ui.Options{})
+	down(tm, 2)
+	tm.Send(enter)
+	f.waitFor(t, "the current version is 3")
+	f.waitFor(t, "e new version")
+	tm.Send(keyE)
+	f.waitFor(t, "version 3 · edit · 3 staged")
+	if got := c.versionReadCalls(); len(got) != 1 {
+		t.Errorf("ReadVersion calls = %v; want 1", got)
+	}
+	// esc with changes asks, as in edit mode.
+	tm.Send(keyEsc)
+	f.waitFor(t, "Discard the staged changes? y/N")
+	tm.Send(keyY)
+	f.waitFor(t, "username")
+	f.waitGone(t, "· edit")
+	finish(t, tm, keyQ)
+}
+
+func TestHistoryNewVersionFromReadOnly(t *testing.T) {
+	c, tm, f := openHistory(t, histCurrent, ui.Options{ReadOnly: true})
+	if strings.Contains(lastLine(f.current()), "new version") {
+		t.Error("the help shows e with --read-only")
+	}
+	down(tm, 2)
+	tm.Send(keyE)
+	f.waitFor(t, "read-only: lazybao was started with --read-only")
+	tm.Send(enter)
+	f.waitFor(t, "the current version is 3")
+	tm.Send(keyE)
+	f.waitFor(t, "read-only: lazybao was started with --read-only")
+	if strings.Contains(f.current(), "· edit") {
+		t.Error("e started edit mode with --read-only")
+	}
+	if got := c.versionReadCalls(); len(got) != 1 {
+		t.Errorf("ReadVersion calls = %v; want 1 (the view)", got)
+	}
+	finish(t, tm, keyQ)
+	if len(c.writeCalls()) != 0 {
+		t.Error("a write ran with --read-only")
+	}
+}
+
+func TestHistoryNewVersionFromDeleted(t *testing.T) {
+	c, tm, f := openHistory(t, histCurrent, ui.Options{})
+	tm.Send(keyJ)
+	tm.Send(keyE)
+	f.waitFor(t, "version 2 is deleted")
+	if strings.Contains(f.current(), "· edit") {
+		t.Error("e on a deleted version started edit mode")
+	}
+	if got := c.versionReadCalls(); len(got) != 0 {
+		t.Errorf("ReadVersion calls = %v; want none", got)
+	}
+	finish(t, tm, keyQ)
+}
+
+// A new version from an old one when the current version is deleted: the keys show, the save
+// uses cas 3, and the saved version shows its keys.
+func TestHistoryNewVersionFromDeletedCurrent(t *testing.T) {
+	var c *fakeClient
+	_, tm, f := openSecretWith(t, secrets(map[string]bao.Secret{"app/db": {Version: 3, Deleted: true}}),
+		func(fc *fakeClient) tea.Model {
+			c = fc
+			fc.versions, fc.readVersion = histVersions, histReadVersion
+			return ui.New(fc, ui.Options{Mounts: []string{"secret"}})
+		})
+	f.waitFor(t, "version 3 is deleted")
+	tm.Send(keyV)
+	f.waitFor(t, "> version 3")
+	down(tm, 2)
+	tm.Send(keyE)
+	f.waitFor(t, "version 3 · edit · 2 staged")
+	f.waitFor(t, "> + password")
+	tm.Send(keyS)
+	f.waitFor(t, "Save version 4?")
+	tm.Send(keyY)
+	f.waitFor(t, "saved version 4")
+	f.waitFor(t, "> password")
+	if w := c.writeCalls(); len(w) != 1 || w[0].CAS != 3 {
+		t.Errorf("%d writes; want 1 with cas 3", len(w))
+	}
 	finish(t, tm, keyQ)
 }

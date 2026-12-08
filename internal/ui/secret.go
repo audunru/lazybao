@@ -106,7 +106,7 @@ func (v secretView) key(msg tea.KeyPressMsg) (secretView, tea.Cmd) {
 	} else if key.Matches(msg, keyEdit) {
 		return v.edit(), nil
 	}
-	if len(v.keys) == 0 || v.s.Deleted || v.s.Destroyed {
+	if len(v.keys) == 0 || !v.editing && (v.s.Deleted || v.s.Destroyed) {
 		return v, nil
 	}
 	switch {
@@ -223,9 +223,11 @@ func (v secretView) lines(width int) (head, body []string, first, last int) {
 		return append(head, "", "loading…"), nil, 0, 0
 	case v.errText != "":
 		return append(head, append([]string{""}, wrap(v.errText, width)...)...), nil, 0, 0
-	case v.s.Destroyed:
+	// Edit mode on a deleted or destroyed version is a new version from an old one: it shows the
+	// staged keys.
+	case v.s.Destroyed && !v.editing:
 		return append(head, wrap(version+" is destroyed", width)...), nil, 0, 0
-	case v.s.Deleted:
+	case v.s.Deleted && !v.editing:
 		return append(head, wrap(version+" is deleted", width)...), nil, 0, 0
 	}
 	if v.editing {

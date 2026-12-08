@@ -85,23 +85,25 @@ var (
 		withHelp(keyQuit, "q", "quit"),
 	}
 	// The version history: the list, and the view of one version.
+	// e is "Create new version from" of the web UI.
 	versionsShortHelp = []key.Binding{
-		withHelp(keyShow, "enter", "view"), withHelp(keyDiff, "d", "diff"), withHelp(keyBack, "h", "back"),
-		withHelp(keyHelp, "?", "more"), withHelp(keyQuit, "q", "quit"),
+		withHelp(keyShow, "enter", "view"), withHelp(keyDiff, "d", "diff"), withHelp(keyEdit, "e", "new version"),
+		withHelp(keyBack, "h", "back"), withHelp(keyHelp, "?", "more"), withHelp(keyQuit, "q", "quit"),
 	}
 	versionsFullHelp = []key.Binding{
 		withHelp(keyDown, "j/k", "move"), withHelp(keyShow, "enter", "view"), withHelp(keyDiff, "d", "diff"),
-		withHelp(keyBack, "h/←/esc", "back"), withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
+		withHelp(keyEdit, "e", "new version from it"), withHelp(keyBack, "h/←/esc", "back"),
+		withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
 	}
+	// a and y are only in the full help: with them, the line is wider than 80 cells.
 	oldVersionShortHelp = []key.Binding{
-		withHelp(keyShow, "enter", "show"), withHelp(keyShowAll, "a", "show all"), withHelp(keyCopy, "y", "copy"),
-		withHelp(keyDiff, "d", "diff"), withHelp(keyBack, "h", "back"), withHelp(keyHelp, "?", "more"),
-		withHelp(keyQuit, "q", "quit"),
+		withHelp(keyShow, "enter", "show"), withHelp(keyDiff, "d", "diff"), withHelp(keyEdit, "e", "new version"),
+		withHelp(keyBack, "h", "back"), withHelp(keyHelp, "?", "more"), withHelp(keyQuit, "q", "quit"),
 	}
 	oldVersionFullHelp = []key.Binding{
 		withHelp(keyDown, "j/k", "move"), withHelp(keyShow, "enter", "show"), withHelp(keyShowAll, "a", "show all"),
-		withHelp(keyCopy, "y", "copy"), withHelp(keyDiff, "d", "diff"), withHelp(keyBack, "h/←/esc", "back"),
-		withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
+		withHelp(keyCopy, "y", "copy"), withHelp(keyDiff, "d", "diff"), withHelp(keyEdit, "e", "new version from it"),
+		withHelp(keyBack, "h/←/esc", "back"), withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
 	}
 	diffShortHelp = []key.Binding{
 		withHelp(keyShow, "enter", "show"), withHelp(keyBack, "h", "back"), withHelp(keyHelp, "?", "more"),

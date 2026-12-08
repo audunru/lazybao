@@ -47,6 +47,7 @@ type histAct int
 const (
 	actView histAct = iota // the view of the version
 	actDiff                // the diff of the version against the version that the user read
+	actEdit                // edit mode with the data of the version: a new version from it
 )
 
 // versionsMsg is the result of Versions. gen is the login, seq the read of the secret, hseq the
@@ -172,6 +173,8 @@ func (b browse) historyKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 		return b.act(h.list.Versions[h.cursor], actView)
 	case key.Matches(msg, keyDiff):
 		return b.act(h.list.Versions[h.cursor], actDiff)
+	case key.Matches(msg, keyEdit):
+		return b.act(h.list.Versions[h.cursor], actEdit)
 	}
 	return b, nil
 }
@@ -209,8 +212,7 @@ func (b browse) versionKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 		return b.apply(actDiff, h.ver.s), nil
 	}
 	if key.Matches(msg, keyEdit) {
-		// e edits the current version in the view of the current version. Here it is not that.
-		return b, nil
+		return b.apply(actEdit, h.ver.s), nil
 	}
 	ver, cmd := h.ver.key(msg)
 	// The note of a copy shows in the help line, which shows the note of the secret.
@@ -223,6 +225,10 @@ func (b browse) versionKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 func (b browse) act(r bao.Version, a histAct) (browse, tea.Cmd) {
 	if note := b.diffRefused(); a == actDiff && note != "" {
 		b.sec.note = note
+		return b, nil
+	}
+	if a == actEdit && b.readOnly {
+		b.sec.note = readOnlyNote
 		return b, nil
 	}
 	if s, ok := b.known(r); ok {
@@ -272,6 +278,19 @@ func (b browse) apply(a histAct, s bao.Secret) browse {
 		default:
 			d := newDiff(s, base)
 			h.diff = &d
+		}
+	case actEdit:
+		switch {
+		case b.readOnly:
+			b.sec.note = readOnlyNote
+		case s.Destroyed:
+			b.sec.note = "version " + strconv.Itoa(s.Version) + " is destroyed"
+		case s.Deleted:
+			b.sec.note = "version " + strconv.Itoa(s.Version) + " is deleted"
+		default:
+			// A read of the history that runs is dropped.
+			b.hseq++
+			b.sec = b.sec.startEditFrom(s.Data)
 		}
 	}
 	return b
