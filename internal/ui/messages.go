@@ -18,9 +18,9 @@ func errorMessage(err error, addr string) string {
 	}
 	switch be.Kind {
 	case bao.Unreachable:
-		return fmt.Sprintf("Cannot reach OpenBao at %s.", addr)
+		return fmt.Sprintf("Cannot reach OpenBao at %s. Check BAO_ADDR, then press enter to try again.", addr)
 	case bao.Sealed:
-		return "OpenBao is sealed."
+		return "OpenBao is sealed. Unseal it, then press enter to try again."
 	case bao.Untrusted:
 		return fmt.Sprintf("The TLS certificate of OpenBao at %s is not trusted. Check BAO_CACERT.", addr)
 	case bao.Denied:
@@ -83,8 +83,14 @@ func expiresAt(now time.Time, ttl time.Duration) time.Time { return now.Add(ttl)
 // of err.
 func listError(err error) string {
 	var be *bao.Error
-	if errors.As(err, &be) && be.Kind == bao.Denied {
-		return "permission denied · press g to open a path"
+	if errors.As(err, &be) {
+		switch be.Kind {
+		case bao.Denied:
+			return "permission denied · press g to open a path"
+		case bao.Unreachable, bao.Sealed:
+			// enter on a failed level lists it again.
+			return kindText(err) + " · press enter to try again"
+		}
 	}
 	return kindText(err)
 }
@@ -131,7 +137,8 @@ func readError(err error) string {
 			return "no secret at this path"
 		}
 	}
-	return listError(err)
+	// No hint to press enter: in the secret view, enter does not read again.
+	return kindText(err)
 }
 
 // historyError returns the text that the version history shows when its list cannot be read. It
