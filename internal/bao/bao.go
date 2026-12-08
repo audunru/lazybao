@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -85,9 +87,33 @@ type client struct {
 }
 
 // FromEnv returns a client with the settings and the token from the standard client environment
-// variables (BAO_ADDR, BAO_TOKEN, BAO_CACERT, ...; the client also reads the VAULT_* names).
+// variables (BAO_ADDR, BAO_TOKEN, BAO_CACERT, ...; the client also reads the VAULT_* names). When
+// they give no token, it reads the token from ~/.vault-token, as the bao CLI does after 'bao
+// login'. The web UI has no such file; lazybao follows the CLI of the same terminal here.
 func FromEnv() (Client, error) {
-	return build(func(*api.Config) {}, nil)
+	c, err := build(func(*api.Config) {}, nil)
+	if err != nil {
+		return nil, err
+	}
+	if !c.HasToken() {
+		c.SetToken(tokenFile())
+	}
+	return c, nil
+}
+
+// tokenFile returns the token in ~/.vault-token without the white space around it, or "" when it
+// cannot read the file. It runs no token helper. It makes no error: the error of a read is not
+// needed, and an error text must not hold the contents of the file.
+func tokenFile() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	b, err := os.ReadFile(filepath.Join(home, ".vault-token")) //nolint:gosec // G304: a fixed name in the home directory of the user.
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
 }
 
 // New returns a client for cfg.Address with cfg.Token. It ignores BAO_ADDR and BAO_TOKEN; the

@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -209,6 +211,108 @@ func TestNewIgnoresEnvToken(t *testing.T) {
 	_, _ = c.LookupSelf(context.Background())
 	if got != "" {
 		t.Error("the request carried the token from BAO_TOKEN")
+	}
+}
+
+// tokenEnv sets the environment for a FromEnv test: HOME is a new directory, BAO_ADDR is the
+// address of srv, and BAO_TOKEN and VAULT_TOKEN are not set. It returns the path of the token file.
+func tokenEnv(t *testing.T, srv *httptest.Server) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("BAO_ADDR", srv.URL)
+	for _, name := range []string{"BAO_TOKEN", "VAULT_TOKEN"} {
+		t.Setenv(name, "")
+		_ = os.Unsetenv(name)
+	}
+	return filepath.Join(home, ".vault-token")
+}
+
+// sentToken starts a test server and returns it with a pointer to the token of the last lookup.
+func sentToken(t *testing.T) (*httptest.Server, *string) {
+	t.Helper()
+	var got string
+	srv := server(t, func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("X-Vault-Token")
+		reply(403, "application/json", `{"errors":["permission denied"]}`)(w, r)
+	}, false)
+	return srv, &got
+}
+
+func TestFromEnvTokenFile(t *testing.T) {
+	srv, got := sentToken(t)
+	if err := os.WriteFile(tokenEnv(t, srv), []byte(tok+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := FromEnv()
+	if err != nil {
+		t.Fatalf("FromEnv: %v", err)
+	}
+	if !c.HasToken() {
+		t.Fatal("HasToken() = false; want true")
+	}
+	_, _ = c.LookupSelf(context.Background())
+	if *got != tok {
+		t.Error("the request did not carry the token from the file")
+	}
+}
+
+func TestFromEnvEnvTokenBeatsFile(t *testing.T) {
+	for _, name := range []string{"BAO_TOKEN", "VAULT_TOKEN"} {
+		t.Run(name, func(t *testing.T) {
+			srv, got := sentToken(t)
+			if err := os.WriteFile(tokenEnv(t, srv), []byte(tok), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv(name, "env-tok")
+			c, err := FromEnv()
+			if err != nil {
+				t.Fatalf("FromEnv: %v", err)
+			}
+			_, _ = c.LookupSelf(context.Background())
+			if *got != "env-tok" {
+				t.Errorf("the request did not carry the token from %s", name)
+			}
+		})
+	}
+}
+
+func TestFromEnvNoTokenFile(t *testing.T) {
+	cases := map[string]func(t *testing.T, file string){
+		"no file":    func(*testing.T, string) {},
+		"empty file": func(t *testing.T, file string) { writeFile(t, file, "") },
+		"white space": func(t *testing.T, file string) {
+			writeFile(t, file, " \n")
+		},
+		"directory": func(t *testing.T, file string) {
+			if err := os.Mkdir(file, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"no HOME": func(t *testing.T, file string) {
+			writeFile(t, file, tok)
+			t.Setenv("HOME", "")
+		},
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			srv, _ := sentToken(t)
+			setup(t, tokenEnv(t, srv))
+			c, err := FromEnv()
+			if err != nil {
+				t.Fatalf("FromEnv: %v", err)
+			}
+			if c.HasToken() {
+				t.Error("HasToken() = true; want false")
+			}
+		})
+	}
+}
+
+func writeFile(t *testing.T, name, content string) {
+	t.Helper()
+	if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
