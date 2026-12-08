@@ -51,6 +51,20 @@ func (v secretView) startEdit() secretView {
 	return v.hideAll()
 }
 
+// startEditFrom gives the view in edit mode with data staged, and closes the history: "Create new
+// version from" an old version in the web UI, which opens the edit form with its data. s stays the
+// version that the user read, so the markers and the save question compare with it, and the save
+// uses its version as cas. The secret can be deleted or destroyed: a save makes a new version with
+// data.
+func (v secretView) startEditFrom(data map[string]any) secretView {
+	v.hist = nil
+	v = v.startEdit()
+	v.staged = make(map[string]any, len(data))
+	maps.Copy(v.staged, data)
+	v.cursor = 0
+	return v.refreshKeys()
+}
+
 // stopEdit gives the view in view mode without the staged data. The key list is the keys of s.Data
 // again.
 func (v secretView) stopEdit() secretView {
@@ -200,7 +214,9 @@ func (v secretView) editKey(msg tea.KeyPressMsg) (secretView, bool) {
 	case key.Matches(msg, keyJSON):
 		return v.openJSON(), true
 	case key.Matches(msg, keySave):
-		if len(v.stagedKeys()) == 0 {
+		// On a deleted or destroyed version, a save writes a new version also with no change: it
+		// restores the secret from an old version, which can have no keys.
+		if len(v.stagedKeys()) == 0 && !v.s.Deleted && !v.s.Destroyed {
 			v.note = "nothing to save"
 		} else {
 			v.ask = askSave
@@ -661,6 +677,8 @@ func (v secretView) saved(version int, err error) secretView {
 		return v
 	}
 	v.s.Data, v.s.Version, v.saveErr, v.ask, v.isNew = v.staged, version, "", askNone, false
+	// A save of a new version from an old one can follow a deleted or destroyed version.
+	v.s.Deleted, v.s.Destroyed = false, false
 	v.note = "saved version " + strconv.Itoa(version)
 	return v.stopEdit().hideAll()
 }
@@ -686,6 +704,11 @@ func (v secretView) checked(s bao.Secret, err error) secretView {
 		}
 		n := newSecretView(v.mount, v.path).loaded(s, err)
 		n.readOnly, n.note = v.readOnly, v.note
+		// A history that the user opened after the new login stays open. Its diff and its new
+		// version compare with the version of this read.
+		if err == nil {
+			n.hist = v.hist
+		}
 		return n
 	case v.isNew && err == nil:
 		v.note = "a secret exists at this path now; a save will be refused"

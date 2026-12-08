@@ -19,6 +19,8 @@ var (
 	keyShowAll   = key.NewBinding(key.WithKeys("a"))
 	keyCopy      = key.NewBinding(key.WithKeys("y"))
 	keyEdit      = key.NewBinding(key.WithKeys("e"))
+	keyVersions  = key.NewBinding(key.WithKeys("v"))
+	keyDiff      = key.NewBinding(key.WithKeys("d"))
 	keyNew       = key.NewBinding(key.WithKeys("n"))
 	keyJSON      = key.NewBinding(key.WithKeys("J"))
 	keySave      = key.NewBinding(key.WithKeys("s"))
@@ -72,13 +74,44 @@ var (
 	}
 	secretShortHelp = []key.Binding{
 		withHelp(keyShow, "enter", "show"), withHelp(keyShowAll, "a", "show all"), withHelp(keyCopy, "y", "copy"),
+		// v is only in the full help: with it, the line is wider than 80 cells.
 		withHelp(keyEdit, "e", "edit"), withHelp(keyBack, "h", "back"), withHelp(keyHelp, "?", "more"),
 		withHelp(keyQuit, "q", "quit"),
 	}
 	secretFullHelp = []key.Binding{
 		withHelp(keyDown, "j/k", "move"), withHelp(keyShow, "enter", "show"),
 		withHelp(keyShowAll, "a", "show all"), withHelp(keyCopy, "y", "copy"), withHelp(keyEdit, "e", "edit"),
+		withHelp(keyVersions, "v", "versions"), withHelp(keyBack, "h/←/esc", "back"), withHelp(keyHelp, "?", "less"),
+		withHelp(keyQuit, "q", "quit"),
+	}
+	// The version history: the list, and the view of one version.
+	// e is "Create new version from" of the web UI.
+	versionsShortHelp = []key.Binding{
+		withHelp(keyShow, "enter", "view"), withHelp(keyDiff, "d", "diff"), withHelp(keyEdit, "e", "new version"),
+		withHelp(keyBack, "h", "back"), withHelp(keyHelp, "?", "more"), withHelp(keyQuit, "q", "quit"),
+	}
+	versionsFullHelp = []key.Binding{
+		withHelp(keyDown, "j/k", "move"), withHelp(keyShow, "enter", "view"), withHelp(keyDiff, "d", "diff"),
+		withHelp(keyEdit, "e", "new version from it"), withHelp(keyBack, "h/←/esc", "back"),
+		withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
+	}
+	// a and y are only in the full help: with them, the line is wider than 80 cells.
+	oldVersionShortHelp = []key.Binding{
+		withHelp(keyShow, "enter", "show"), withHelp(keyDiff, "d", "diff"), withHelp(keyEdit, "e", "new version"),
+		withHelp(keyBack, "h", "back"), withHelp(keyHelp, "?", "more"), withHelp(keyQuit, "q", "quit"),
+	}
+	oldVersionFullHelp = []key.Binding{
+		withHelp(keyDown, "j/k", "move"), withHelp(keyShow, "enter", "show"), withHelp(keyShowAll, "a", "show all"),
+		withHelp(keyCopy, "y", "copy"), withHelp(keyDiff, "d", "diff"), withHelp(keyEdit, "e", "new version from it"),
 		withHelp(keyBack, "h/←/esc", "back"), withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
+	}
+	diffShortHelp = []key.Binding{
+		withHelp(keyShow, "enter", "show"), withHelp(keyBack, "h", "back"), withHelp(keyHelp, "?", "more"),
+		withHelp(keyQuit, "q", "quit"),
+	}
+	diffFullHelp = []key.Binding{
+		withHelp(keyDown, "j/k", "move"), withHelp(keyShow, "enter", "show"), withHelp(keyBack, "h/←/esc", "back"),
+		withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
 	}
 	// Edit mode. enter opens the editor of the value at the cursor.
 	editShortHelp = []key.Binding{
@@ -108,16 +141,24 @@ var (
 	askHelp = []key.Binding{withHelp(keyYes, "y", "yes"), withHelp(keyAny, "any other key:", "no")}
 	// A secret without keys that e can edit.
 	emptyShortHelp = []key.Binding{
-		withHelp(keyEdit, "e", "edit"), withHelp(keyBack, "h", "back"), withHelp(keyHelp, "?", "more"),
-		withHelp(keyQuit, "q", "quit"),
+		withHelp(keyEdit, "e", "edit"), withHelp(keyVersions, "v", "versions"), withHelp(keyBack, "h", "back"),
+		withHelp(keyHelp, "?", "more"), withHelp(keyQuit, "q", "quit"),
 	}
 	emptyFullHelp = []key.Binding{
-		withHelp(keyEdit, "e", "edit"), withHelp(keyBack, "h/←/esc", "back"), withHelp(keyHelp, "?", "less"),
-		withHelp(keyQuit, "q", "quit"),
+		withHelp(keyEdit, "e", "edit"), withHelp(keyVersions, "v", "versions"), withHelp(keyBack, "h/←/esc", "back"),
+		withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
 	}
 	// The secret without keys: loading, failed, deleted or destroyed.
 	noKeysShortHelp = []key.Binding{withHelp(keyBack, "h", "back"), withHelp(keyQuit, "q", "quit")}
 	noKeysFullHelp  = []key.Binding{
 		withHelp(keyBack, "h/←/esc", "back"), withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
+	}
+	// A deleted or destroyed current version: v opens the history.
+	goneShortHelp = []key.Binding{
+		withHelp(keyVersions, "v", "versions"), withHelp(keyBack, "h", "back"), withHelp(keyQuit, "q", "quit"),
+	}
+	goneFullHelp = []key.Binding{
+		withHelp(keyVersions, "v", "versions"), withHelp(keyBack, "h/←/esc", "back"), withHelp(keyHelp, "?", "less"),
+		withHelp(keyQuit, "q", "quit"),
 	}
 )

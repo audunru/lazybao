@@ -134,6 +134,31 @@ func readError(err error) string {
 	return listError(err)
 }
 
+// historyError returns the text that the version history shows when its list cannot be read. It
+// never shows the text of err.
+func historyError(err error) string {
+	var be *bao.Error
+	if errors.As(err, &be) {
+		switch {
+		case be.Kind == bao.Denied:
+			return "permission denied: this token cannot read the version list"
+		case be.Status == 404:
+			return "no version list at this path"
+		}
+	}
+	return "cannot read the versions: " + kindText(err)
+}
+
+// versionError returns the text that the version history shows when the read of version n fails.
+// It never shows the text of err.
+func versionError(err error, n int) string {
+	var be *bao.Error
+	if errors.As(err, &be) && be.Kind == bao.Denied {
+		return fmt.Sprintf("permission denied: this token cannot read version %d", n)
+	}
+	return fmt.Sprintf("cannot read version %d: %s", n, kindText(err))
+}
+
 // deniedSaveText is the text of a save that got Denied. It is about the token of that save, so a
 // new login clears it.
 const deniedSaveText = "permission denied: this token cannot write here"

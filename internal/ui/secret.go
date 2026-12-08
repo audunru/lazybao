@@ -64,6 +64,10 @@ type secretView struct {
 	// save.
 	saving  bool
 	saveErr string
+	// hist is the open version history; nil when it is closed. current is the current version in
+	// the view of a version from the history; else 0.
+	hist    *history
+	current int
 }
 
 // newSecretView is the view of mount/path while it loads.
@@ -102,7 +106,7 @@ func (v secretView) key(msg tea.KeyPressMsg) (secretView, tea.Cmd) {
 	} else if key.Matches(msg, keyEdit) {
 		return v.edit(), nil
 	}
-	if len(v.keys) == 0 || v.s.Deleted || v.s.Destroyed {
+	if len(v.keys) == 0 || !v.editing && (v.s.Deleted || v.s.Destroyed) {
 		return v, nil
 	}
 	switch {
@@ -136,12 +140,18 @@ func (v secretView) key(msg tea.KeyPressMsg) (secretView, tea.Cmd) {
 	return v, nil
 }
 
-// anyShown reports whether a value is shown.
-func (v secretView) anyShown() bool { return slices.Contains(v.shown, true) }
+// anyShown reports whether a value is shown, also in the history.
+func (v secretView) anyShown() bool {
+	return slices.Contains(v.shown, true) || v.hist != nil && v.hist.anyShown()
+}
 
-// hideAll gives the view with all values hidden.
+// hideAll gives the view with all values hidden, also in the history.
 func (v secretView) hideAll() secretView {
 	v.shown = make([]bool, len(v.keys))
+	if v.hist != nil {
+		h := v.hist.hideAll()
+		v.hist = &h
+	}
 	return v
 }
 
@@ -158,6 +168,11 @@ func (v secretView) hasKeys() bool {
 
 // scroll moves top so that the cursor key is visible in a panel of width × height.
 func (v secretView) scroll(width, height int) secretView {
+	if v.hist != nil {
+		h := v.hist.scroll(v, width, height)
+		v.hist = &h
+		return v
+	}
 	head, body, first, last := v.lines(width)
 	v.top = fit(v.top, first, last, max(height-len(head), 1), len(body))
 	return v
@@ -165,6 +180,9 @@ func (v secretView) scroll(width, height int) secretView {
 
 // view renders the inside of the right panel in width × height.
 func (v secretView) view(width, height int) string {
+	if v.hist != nil {
+		return v.hist.view(v, width, height)
+	}
 	head, body, first, last := v.lines(width)
 	switch {
 	case v.ask != askNone:
@@ -193,6 +211,9 @@ func fit(top, first, last, h, n int) int {
 // list, and the first and last line of the cursor key in the key list. The head does not scroll.
 func (v secretView) lines(width int) (head, body []string, first, last int) {
 	head = wrap(clean(v.mount+"/"+v.path), width)
+	if v.current > 0 {
+		head = append(head, "version history · the current version is "+strconv.Itoa(v.current))
+	}
 	version := "version " + strconv.Itoa(v.s.Version)
 	if v.isNew {
 		version = "new secret"
@@ -202,9 +223,11 @@ func (v secretView) lines(width int) (head, body []string, first, last int) {
 		return append(head, "", "loading…"), nil, 0, 0
 	case v.errText != "":
 		return append(head, append([]string{""}, wrap(v.errText, width)...)...), nil, 0, 0
-	case v.s.Destroyed:
+	// Edit mode on a deleted or destroyed version is a new version from an old one: it shows the
+	// staged keys.
+	case v.s.Destroyed && !v.editing:
 		return append(head, wrap(version+" is destroyed", width)...), nil, 0, 0
-	case v.s.Deleted:
+	case v.s.Deleted && !v.editing:
 		return append(head, wrap(version+" is deleted", width)...), nil, 0, 0
 	}
 	if v.editing {
