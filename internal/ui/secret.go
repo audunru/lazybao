@@ -134,7 +134,7 @@ func (v secretView) key(msg tea.KeyPressMsg) (secretView, tea.Cmd) {
 		}
 		// The terminal can ignore OSC 52 (tmux with its default set-clipboard, macOS Terminal),
 		// and lazybao cannot know it. So the note does not say that the copy worked.
-		v.note = "sent " + k + " to the clipboard"
+		v.note = "sent " + k + " to the clipboard; lazybao does not clear it"
 		return v, tea.SetClipboard(text)
 	}
 	return v, nil
