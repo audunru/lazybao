@@ -583,7 +583,7 @@ func (b browse) secretSize() (width, height int) {
 
 // panelWidths gives the widths of the left and the right panel in a browse area of width.
 func panelWidths(width int) (left, right int) {
-	left = max(width/3, 24)
+	left = max(width*2/5, 24)
 	return left, max(width-left, 4)
 }
 

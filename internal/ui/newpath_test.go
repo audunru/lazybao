@@ -194,7 +194,7 @@ func TestNewPathConflict(t *testing.T) {
 	tm.Send(keyS)
 	f.waitFor(t, "Save version 1?")
 	tm.Send(keyY)
-	f.waitFor(t, "a secret was made at this path after you started")
+	f.waitFor(t, "a secret was made at this path after you")
 	f.waitFor(t, "new secret · edit · 1 staged")
 	quitWithChanges(t, tm)
 }
