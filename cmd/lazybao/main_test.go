@@ -48,10 +48,13 @@ func TestHelpFlag(t *testing.T) {
 	if code := run([]string{"--help"}, os.Stdin, &out, &errOut); code != 0 {
 		t.Fatalf("exit code = %d, want 0", code)
 	}
-	for _, want := range []string{"Usage: lazybao [flags]", "-read-only", "BAO_ADDR", "BAO_TOKEN", "BAO_TOKEN=$(cat ~/.vault-token) lazybao"} {
+	for _, want := range []string{"Usage: lazybao [flags]", "-read-only", "BAO_ADDR", "BAO_TOKEN", "~/.vault-token"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("stdout = %q, want it to contain %q", out.String(), want)
 		}
+	}
+	if strings.Contains(out.String(), "$(cat ~/.vault-token)") {
+		t.Errorf("stdout = %q, want no workaround for ~/.vault-token", out.String())
 	}
 	if errOut.Len() != 0 {
 		t.Errorf("stderr = %q, want it empty", errOut.String())
@@ -276,6 +279,8 @@ func TestHideAfterFlagValid(t *testing.T) {
 	for _, name := range []string{"BAO_TOKEN", "VAULT_ADDR", "VAULT_TOKEN"} {
 		t.Setenv(name, "")
 	}
+	// No token from the file of the developer.
+	t.Setenv("HOME", t.TempDir())
 	in, out := openDevNull(t), openDevNull(t)
 	fakeTerminals(t, out)
 	var errOut bytes.Buffer
@@ -305,6 +310,8 @@ func TestReadOnlyFlag(t *testing.T) {
 	for _, name := range []string{"BAO_TOKEN", "VAULT_ADDR", "VAULT_TOKEN"} {
 		t.Setenv(name, "")
 	}
+	// No token from the file of the developer.
+	t.Setenv("HOME", t.TempDir())
 	in, out := openDevNull(t), openDevNull(t)
 	fakeTerminals(t, out)
 	var errOut bytes.Buffer

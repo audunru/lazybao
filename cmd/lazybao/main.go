@@ -29,13 +29,12 @@ const badSettings = "lazybao: the connection settings are not valid; check the B
 const usageEnv = `
 Environment:
   BAO_ADDR         the address of OpenBao (default https://127.0.0.1:8200)
-  BAO_TOKEN        the token; when it is not set, lazybao asks for it
+  BAO_TOKEN        the token; when it is not set, lazybao reads ~/.vault-token
+                   (from 'bao login'), else asks for it
   BAO_CACERT       a CA certificate file for TLS
   BAO_SKIP_VERIFY  do not verify the TLS certificate
   BAO_NAMESPACE    the namespace
 When a BAO_* variable is not set, the client also reads the same name with VAULT_.
-
-To use the token of 'bao login': BAO_TOKEN=$(cat ~/.vault-token) lazybao
 
 Keys: press ? in the app, or see the README.
 `
