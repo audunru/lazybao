@@ -777,6 +777,28 @@ func TestEnterRetriesFailedOpenFolder(t *testing.T) {
 	finish(t, tm, keyQ)
 }
 
+func TestEnterOnErrorRowRetries(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	c := browseClient([]string{"secret"}, func(context.Context, string, string) ([]string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		calls++
+		if calls == 1 {
+			return nil, &bao.Error{Kind: bao.Sealed, Op: "list the secrets", Status: 503}
+		}
+		return []string{"db"}, nil
+	})
+	tm, f := start(t, c)
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "press enter to try again")
+	tm.Send(keyJ) // the message row
+	tm.Send(enter)
+	f.waitFor(t, "db")
+	finish(t, tm, keyQ)
+}
+
 func TestCloseUnderFilterMovesToParent(t *testing.T) {
 	c := browseClient([]string{"secret"}, listing(map[string][]string{
 		"": {"app/", "zed/"}, "app/": {"db"}, "zed/": {"db2"},

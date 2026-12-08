@@ -134,6 +134,49 @@ func TestLoginEmptyEnterDoesNothing(t *testing.T) {
 	}
 }
 
+func TestRetryAfterUnreachable(t *testing.T) {
+	c := &fakeClient{addr: addr, token: "env", lookup: lookupSeq(unreachableLookup, okLookup(ciTok))}
+	tm, f := start(t, c)
+	f.waitFor(t, "Token:")
+	f.waitFor(t, "enter retry · ctrl+c quit")
+	tm.Send(enter)
+	f.waitFor(t, statusCI)
+	finish(t, tm, keyQ)
+	if got := c.lookups(); !slices.Equal(got, []string{"env", "env"}) {
+		t.Errorf("lookups = %d calls; want two with the env token", len(got))
+	}
+}
+
+func TestDeniedClearsToken(t *testing.T) {
+	c := &fakeClient{addr: addr, token: "env", lookup: deniedLookup}
+	tm, f := start(t, c)
+	f.waitFor(t, denied)
+	f.waitFor(t, "enter log in · ctrl+c quit")
+	if c.HasToken() {
+		t.Error("the client has the denied token")
+	}
+	tm.Send(enter)
+	finish(t, tm, ctrlC)
+	if n := len(c.lookups()); n != 1 {
+		t.Errorf("LookupSelf called %d times; want 1", n)
+	}
+}
+
+func TestUntrustedClearsToken(t *testing.T) {
+	untrusted := func(context.Context, string) (bao.TokenInfo, error) {
+		return bao.TokenInfo{}, &bao.Error{Kind: bao.Untrusted, Op: "look up the token"}
+	}
+	c := &fakeClient{addr: addr, token: "env", lookup: untrusted}
+	tm, f := start(t, c)
+	f.waitFor(t, "Check BAO_CACERT.")
+	f.waitFor(t, "enter log in · ctrl+c quit")
+	tm.Send(enter)
+	finish(t, tm, ctrlC)
+	if n := len(c.lookups()); n != 1 {
+		t.Errorf("LookupSelf called %d times; want 1", n)
+	}
+}
+
 func TestQuitWhileConnecting(t *testing.T) {
 	block := func(ctx context.Context, _ string) (bao.TokenInfo, error) {
 		<-ctx.Done()

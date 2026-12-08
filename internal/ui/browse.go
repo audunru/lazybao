@@ -369,6 +369,12 @@ func (b browse) key(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 		// time a folder opens. An open folder is listed only when it is not loaded (g opened it) or
 		// its LIST failed: close and open it to load it again.
 		if r.n == nil {
+			// A message row is right under its node. On the row of a failed LIST, enter lists the
+			// node again, as the text of the row says.
+			if p := rows[max(b.cursor-1, 0)].n; p != nil && p.state == failed {
+				p.state = loading
+				return b, b.list(p)
+			}
 			return b, nil
 		}
 		if r.n.kind == secretKind {

@@ -49,6 +49,7 @@ func withHelp(b key.Binding, k, desc string) key.Binding {
 var (
 	connectingHelp = []key.Binding{withHelp(keyCtrlC, "ctrl+c", "quit")}
 	loginHelp      = []key.Binding{withHelp(keyEnter, "enter", "log in"), withHelp(keyCtrlC, "ctrl+c", "quit")}
+	retryHelp      = []key.Binding{withHelp(keyEnter, "enter", "retry"), withHelp(keyCtrlC, "ctrl+c", "quit")}
 	treeShortHelp  = []key.Binding{
 		withHelp(keyDown, "j/k", "move"), withHelp(keyOpen, "enter", "open"),
 		withHelp(keyClose, "h", "close"), withHelp(keyFilter, "/", "filter"),

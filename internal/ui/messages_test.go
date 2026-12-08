@@ -15,8 +15,8 @@ func TestErrorMessage(t *testing.T) {
 		err  error
 		want string
 	}{
-		{&bao.Error{Kind: bao.Unreachable}, "Cannot reach OpenBao at http://bao.test:8200."},
-		{&bao.Error{Kind: bao.Sealed, Status: 503}, "OpenBao is sealed."},
+		{&bao.Error{Kind: bao.Unreachable}, "Cannot reach OpenBao at http://bao.test:8200. Check BAO_ADDR, then press enter to try again."},
+		{&bao.Error{Kind: bao.Sealed, Status: 503}, "OpenBao is sealed. Unseal it, then press enter to try again."},
 		{&bao.Error{Kind: bao.Untrusted}, "The TLS certificate of OpenBao at http://bao.test:8200 is not trusted. Check BAO_CACERT."},
 		{&bao.Error{Kind: bao.Denied, Status: 403}, "The token is not valid, has expired, or has no permission to look itself up."},
 		{&bao.Error{Kind: bao.Other, Status: 500}, "OpenBao returned status 500."},
@@ -85,8 +85,8 @@ func TestListError(t *testing.T) {
 		want string
 	}{
 		{&bao.Error{Kind: bao.Denied, Status: 403}, "permission denied · press g to open a path"},
-		{&bao.Error{Kind: bao.Unreachable}, "OpenBao is not reachable"},
-		{&bao.Error{Kind: bao.Sealed, Status: 503}, "OpenBao is sealed"},
+		{&bao.Error{Kind: bao.Unreachable}, "OpenBao is not reachable · press enter to try again"},
+		{&bao.Error{Kind: bao.Sealed, Status: 503}, "OpenBao is sealed · press enter to try again"},
 		{&bao.Error{Kind: bao.Other, Status: 500}, "the request failed (status 500)"},
 		{&bao.Error{Kind: bao.Other}, "the request failed"},
 		{errors.New("SECRET-VALUE-123"), "the request failed"},
@@ -94,6 +94,24 @@ func TestListError(t *testing.T) {
 	for _, c := range cases {
 		if got := listError(c.err); got != c.want {
 			t.Errorf("listError(%v) = %q; want %q", c.err, got, c.want)
+		}
+	}
+}
+
+func TestReadError(t *testing.T) {
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{&bao.Error{Kind: bao.Denied, Status: 403}, "permission denied"},
+		{&bao.Error{Kind: bao.Other, Status: 404}, "no secret at this path"},
+		{&bao.Error{Kind: bao.Unreachable}, "OpenBao is not reachable"},
+		{&bao.Error{Kind: bao.Sealed, Status: 503}, "OpenBao is sealed"},
+		{errors.New("SECRET-VALUE-123"), "the request failed"},
+	}
+	for _, c := range cases {
+		if got := readError(c.err); got != c.want {
+			t.Errorf("readError(%v) = %q; want %q", c.err, got, c.want)
 		}
 	}
 }
