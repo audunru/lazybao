@@ -365,15 +365,18 @@ func (b browse) key(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	case key.Matches(msg, keyUp):
 		b.cursor = max(b.cursor-1, 0)
 	case key.Matches(msg, keyOpen):
-		// An open folder is listed too when it is not loaded (g opened it) or its LIST failed.
+		// A closed mount or folder is listed each time it opens, as the web UI loads the list each
+		// time a folder opens. An open folder is listed only when it is not loaded (g opened it) or
+		// its LIST failed: close and open it to load it again.
 		if r.n == nil {
 			return b, nil
 		}
 		if r.n.kind == secretKind {
 			return b.open(r.n.mount, r.n.path)
 		}
+		wasOpen := r.n.open
 		r.n.open = true
-		if r.n.state == notLoaded || r.n.state == failed {
+		if !wasOpen || r.n.state == notLoaded || r.n.state == failed {
 			r.n.state = loading
 			return b, b.list(r.n)
 		}
@@ -627,7 +630,7 @@ func (b browse) goInput(msg tea.Msg) (browse, tea.Cmd) {
 }
 
 // goEnter goes to the typed path, or to the placeholder when the input is empty. A folder is added
-// with the folders above it, opened and listed when it is not loaded; the folders above are not
+// with the folders above it, opened and listed, also when it is loaded; the folders above are not
 // listed. A secret is added and selected. An error stays on the input line.
 func (b browse) goEnter() (browse, tea.Cmd) {
 	v := b.goTo.Value()
@@ -657,10 +660,8 @@ func (b browse) goEnter() (browse, tea.Cmd) {
 	var cmd tea.Cmd
 	if n.kind != secretKind {
 		n.open = true
-		if n.state == notLoaded || n.state == failed {
-			n.state = loading
-			cmd = b.list(n)
-		}
+		n.state = loading
+		cmd = b.list(n)
 	}
 	if i := index(b.rows(), n); i >= 0 {
 		b.cursor = i

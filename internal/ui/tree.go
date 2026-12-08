@@ -134,7 +134,9 @@ func visible(n *node, depth int, filter string) []row {
 // message is the text of the message row under an open node, or "".
 func message(n *node) string {
 	switch {
-	case n.state == loading:
+	// A LIST of a node with known children (a reload) shows no row: the children stay visible, and
+	// the rows below do not move down and back while the LIST runs.
+	case n.state == loading && len(n.children) == 0:
 		return "loading…"
 	case n.state == failed:
 		return n.errText
