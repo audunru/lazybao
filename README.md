@@ -65,10 +65,10 @@ than once. lazybao then shows only these mounts and does not list them.
 | Key | Action |
 |---|---|
 | `j`/`k`, `↓`/`↑` | move the cursor |
-| `enter`, `l`, `→` | open a mount, folder or secret |
+| `enter`, `l`, `→` | open a mount, folder or secret. A mount or folder loads its list each time it opens. An open folder does not load again: close and open it |
 | `h`, `←` | close a mount or folder, or move to the parent |
 | `/` | filter the visible rows by name |
-| `g` | go to a path that you type. The input shows the folder of the cursor: `enter` goes there, `tab` puts it in the input |
+| `g` | go to a path that you type. The input shows the folder of the cursor: `enter` goes there, `tab` puts it in the input. A folder loads its list again |
 | `n` | make a new secret at a path that you type. The input works as for `g` |
 | `esc` | cancel the input, or clear the filter |
 | `?` | show or hide all keys. While an input has focus, `?` types a `?` |
