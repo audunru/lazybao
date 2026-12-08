@@ -214,7 +214,9 @@ func (v secretView) editKey(msg tea.KeyPressMsg) (secretView, bool) {
 	case key.Matches(msg, keyJSON):
 		return v.openJSON(), true
 	case key.Matches(msg, keySave):
-		if len(v.stagedKeys()) == 0 {
+		// On a deleted or destroyed version, a save writes a new version also with no change: it
+		// restores the secret from an old version, which can have no keys.
+		if len(v.stagedKeys()) == 0 && !v.s.Deleted && !v.s.Destroyed {
 			v.note = "nothing to save"
 		} else {
 			v.ask = askSave

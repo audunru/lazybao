@@ -186,12 +186,13 @@ The list shows the versions newest first, with the created time and the state: `
 
 `d` and `e` also work in the view of a version.
 
-The diff lists only the keys that changed: `+` for a key that only the version that you read has,
-`-` for a key that only the old version has, `~` for a changed value. The values are hidden.
+The diff lists only the keys that changed, from the older to the newer version: `+` for a key that
+only the newer version has, `-` for a key that only the older version has, `~` for a changed value. The values are hidden.
 `enter` shows the two values of the key at the cursor.
 
 `e` starts edit mode with the data of the old version. The markers and the save question compare
-with the version that you read, and you can change more keys before you save. `s` and `y` write
+with the version that you read, and you can change more keys before you save. When the list shows
+a version newer than the one that you read, `e` shows a note: open the secret again first. `s` and `y` write
 one new version, with the version that you read as `cas`. So OpenBao refuses the write when
 somebody wrote a newer version. `--read-only` blocks `e`.
 

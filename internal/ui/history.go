@@ -275,6 +275,10 @@ func (b browse) apply(a histAct, s bao.Secret) browse {
 			b.sec.note = "no diff: version " + strconv.Itoa(s.Version) + " is deleted"
 		case s.Version == base.Version:
 			b.sec.note = "no diff: version " + strconv.Itoa(s.Version) + " is the version that you read"
+		case s.Version > base.Version:
+			// A version that was written after the read: the diff runs from old to new.
+			d := newDiff(base, s)
+			h.diff = &d
 		default:
 			d := newDiff(s, base)
 			h.diff = &d
@@ -287,6 +291,9 @@ func (b browse) apply(a histAct, s bao.Secret) browse {
 			b.sec.note = "version " + strconv.Itoa(s.Version) + " is destroyed"
 		case s.Deleted:
 			b.sec.note = "version " + strconv.Itoa(s.Version) + " is deleted"
+		case h.list.Current > b.sec.s.Version:
+			// The save uses the version that the user read as cas, so OpenBao would refuse it.
+			b.sec.note = "version " + strconv.Itoa(h.list.Current) + " is current now; open the secret again first"
 		default:
 			// A read of the history that runs is dropped.
 			b.hseq++
@@ -308,8 +315,9 @@ func (b browse) diffRefused() string {
 	return ""
 }
 
-// diffView is the diff of version from against version to, the version that the user read: the
-// keys that differ, with the values masked until the user shows the values of one key.
+// diffView is the diff of the older version from against the newer version to; one of them is the
+// version that the user read. It has the keys that differ, with the values masked until the user
+// shows the values of one key.
 //
 // Deviation from the web UI: the web UI has no diff. It comes from the design (#1), and the values
 // are masked because a value may not show before the user asks for it.

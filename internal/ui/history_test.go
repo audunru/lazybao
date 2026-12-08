@@ -471,3 +471,81 @@ func TestHistoryNewVersionFromDeletedCurrent(t *testing.T) {
 	}
 	finish(t, tm, keyQ)
 }
+
+// openStale opens db with version 2 as the read version, while the list says that version 3 is
+// current. Version 3 has one more key.
+func openStale(t *testing.T) (*fakeClient, *teatest.TestModel, *frames) {
+	t.Helper()
+	read := bao.Secret{Version: 2, Data: map[string]any{"a": "VAL-A"}}
+	list := bao.History{Current: 3, Versions: []bao.Version{
+		{Number: 3, Created: histTimes[0]}, {Number: 2, Created: histTimes[1]}, {Number: 1, Created: histTimes[2]},
+	}}
+	return openSecretWith(t, secrets(map[string]bao.Secret{"app/db": read}), func(c *fakeClient) tea.Model {
+		c.versions = func(context.Context, string, string) (bao.History, error) { return list, nil }
+		c.readVersion = func(_ context.Context, _, _ string, n int) (bao.Secret, error) {
+			return bao.Secret{Version: n, Data: map[string]any{"a": "VAL-A", "b": "VAL-B"}}, nil
+		}
+		return ui.New(c, ui.Options{Mounts: []string{"secret"}})
+	})
+}
+
+// A diff of a version that is newer than the read one runs from old to new.
+func TestHistoryDiffNewerVersion(t *testing.T) {
+	_, tm, f := openStale(t)
+	f.waitFor(t, "version 2")
+	tm.Send(keyV)
+	f.waitFor(t, "> version 3")
+	tm.Send(keyD)
+	f.waitFor(t, "version 2 → version 3 · 1 changed")
+	f.waitFor(t, "> + b")
+	finish(t, tm, keyQ)
+	noValue(t, f)
+}
+
+// e is refused when the list shows a version newer than the read one: the save would be refused.
+func TestHistoryNewVersionFromStale(t *testing.T) {
+	c, tm, f := openStale(t)
+	f.waitFor(t, "version 2")
+	tm.Send(keyV)
+	f.waitFor(t, "> version 3")
+	down(tm, 2)
+	tm.Send(keyE)
+	f.waitFor(t, "version 3 is current now; open the secret again first")
+	if strings.Contains(f.current(), "· edit") {
+		t.Error("e started edit mode on a stale read")
+	}
+	finish(t, tm, keyQ)
+	if len(c.writeCalls()) != 0 {
+		t.Error("a write ran")
+	}
+}
+
+// An old version with no keys restores a deleted secret: s asks twice, and y writes it.
+func TestHistoryRestoreEmptyVersion(t *testing.T) {
+	var c *fakeClient
+	_, tm, f := openSecretWith(t, secrets(map[string]bao.Secret{"app/db": {Version: 3, Deleted: true}}),
+		func(fc *fakeClient) tea.Model {
+			c = fc
+			fc.versions = histVersions
+			fc.readVersion = func(context.Context, string, string, int) (bao.Secret, error) {
+				return bao.Secret{Version: 1, Data: map[string]any{}}, nil
+			}
+			return ui.New(fc, ui.Options{Mounts: []string{"secret"}})
+		})
+	f.waitFor(t, "version 3 is deleted")
+	tm.Send(keyV)
+	f.waitFor(t, "> version 3")
+	down(tm, 2)
+	tm.Send(keyE)
+	f.waitFor(t, "version 3 · edit · 0 staged")
+	tm.Send(keyS)
+	f.waitFor(t, "Save version 4?")
+	tm.Send(keyY)
+	f.waitFor(t, "Version 4 will have no keys. Save it? y/N")
+	tm.Send(keyY)
+	f.waitFor(t, "saved version 4")
+	if w := c.writeCalls(); len(w) != 1 || w[0].CAS != 3 || len(w[0].Data) != 0 {
+		t.Errorf("%d writes; want 1 with no keys and cas 3", len(w))
+	}
+	finish(t, tm, keyQ)
+}
