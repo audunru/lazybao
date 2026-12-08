@@ -160,8 +160,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tickIn(tickEvery)
 		}
 		if msg.err != nil {
-			if errors.As(msg.err, &be) && be.Kind == bao.Denied {
-				// A denied token cannot work: enter on the empty field does not try it again.
+			if errors.As(msg.err, &be) && (be.Kind == bao.Denied || be.Kind == bao.Untrusted) {
+				// A denied token cannot work, and the TLS settings are read only at start: enter on
+				// the empty field does not try the same lookup again.
 				m.client.SetToken("")
 			}
 			if msg.recheck {

@@ -162,6 +162,21 @@ func TestDeniedClearsToken(t *testing.T) {
 	}
 }
 
+func TestUntrustedClearsToken(t *testing.T) {
+	untrusted := func(context.Context, string) (bao.TokenInfo, error) {
+		return bao.TokenInfo{}, &bao.Error{Kind: bao.Untrusted, Op: "look up the token"}
+	}
+	c := &fakeClient{addr: addr, token: "env", lookup: untrusted}
+	tm, f := start(t, c)
+	f.waitFor(t, "Check BAO_CACERT.")
+	f.waitFor(t, "enter log in · ctrl+c quit")
+	tm.Send(enter)
+	finish(t, tm, ctrlC)
+	if n := len(c.lookups()); n != 1 {
+		t.Errorf("LookupSelf called %d times; want 1", n)
+	}
+}
+
 func TestQuitWhileConnecting(t *testing.T) {
 	block := func(ctx context.Context, _ string) (bao.TokenInfo, error) {
 		<-ctx.Done()
