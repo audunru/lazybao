@@ -44,11 +44,11 @@ func TestCopyCommand(t *testing.T) {
 
 func TestCopyHelpLineAndUnencodable(t *testing.T) {
 	v, _ := viewOf(map[string]any{"a": "x"}).key(press("y"))
-	if got := v.note; got != "sent a to the clipboard" {
+	if got := v.note; got != "sent a to the clipboard; lazybao does not clear it" {
 		t.Errorf("note = %q", got)
 	}
 	v, _ = v.key(press("j"))
-	if got := v.note; got == "sent a to the clipboard" {
+	if got := v.note; got == "sent a to the clipboard; lazybao does not clear it" {
 		t.Error("the copy note stays after the next key")
 	}
 	v, cmd := viewOf(map[string]any{"a": make(chan int)}).key(press("y"))
