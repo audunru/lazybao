@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -302,5 +303,80 @@ func TestReadOnlyFlag(t *testing.T) {
 	var errOut bytes.Buffer
 	if code := run([]string{"--read-only"}, in, out, &errOut); code == 2 {
 		t.Fatalf("exit code = %d, want not 2", code)
+	}
+}
+
+// hintFile writes content to a new hint file and returns its name.
+func hintFile(t *testing.T, content string) string {
+	t.Helper()
+	name := filepath.Join(t.TempDir(), "hints.json")
+	if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return name
+}
+
+// runHints runs with args and no terminal: a hint file that loads gives exit code 1 at the
+// terminal check.
+func runHints(t *testing.T, args ...string) (int, string) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	code := run(args, os.Stdin, &out, &errOut)
+	if out.Len() != 0 {
+		t.Errorf("stdout = %q, want it empty", out.String())
+	}
+	return code, errOut.String()
+}
+
+func TestHintsFlagInvalid(t *testing.T) {
+	t.Setenv("LAZYBAO_HINTS", "")
+	name := hintFile(t, "{\n  \"secret/a\": \"HINT-CONTENT-1\",\n  \"secret/b\": x\n}")
+	code, errOut := runHints(t, "--hints", name)
+	if code != 2 {
+		t.Fatalf("exit code = %d, want 2", code)
+	}
+	if want := "lazybao: the hint file \"" + name + "\" is not valid JSON: line 3, column 15\n"; errOut != want {
+		t.Errorf("stderr = %q, want %q", errOut, want)
+	}
+}
+
+func TestHintsFlagMissing(t *testing.T) {
+	t.Setenv("LAZYBAO_HINTS", "")
+	name := filepath.Join(t.TempDir(), "nope.json")
+	code, errOut := runHints(t, "--hints", name)
+	if code != 2 {
+		t.Fatalf("exit code = %d, want 2", code)
+	}
+	if want := "lazybao: cannot read the hint file \"" + name + "\": it does not exist\n"; errOut != want {
+		t.Errorf("stderr = %q, want %q", errOut, want)
+	}
+}
+
+func TestHintsEnv(t *testing.T) {
+	name := hintFile(t, "[]")
+	t.Setenv("LAZYBAO_HINTS", name)
+	code, errOut := runHints(t)
+	if code != 2 || !strings.Contains(errOut, name) {
+		t.Errorf("exit code = %d, stderr = %q; want 2 and the file name", code, errOut)
+	}
+}
+
+func TestHintsFlagBeforeEnv(t *testing.T) {
+	t.Setenv("LAZYBAO_HINTS", hintFile(t, "[]"))
+	code, errOut := runHints(t, "--hints", hintFile(t, `{"secret/a": "restart"}`))
+	if code != 1 || errOut != notATerminal {
+		t.Errorf("exit code = %d, stderr = %q; want 1 and %q", code, errOut, notATerminal)
+	}
+}
+
+func TestHelpListsHints(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"--help"}, os.Stdin, &out, &errOut); code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	for _, want := range []string{"-hints file", "$LAZYBAO_HINTS"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("stdout = %q, want it to contain %q", out.String(), want)
+		}
 	}
 }
