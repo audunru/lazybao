@@ -45,7 +45,7 @@ lazybao reads the standard client environment variables:
 
 | Variable | Use |
 |---|---|
-| `BAO_ADDR` | The address of OpenBao. Default: `http://127.0.0.1:8200`. |
+| `BAO_ADDR` | The address of OpenBao. Default: `https://127.0.0.1:8200`. |
 | `BAO_TOKEN` | The token. When it is not set, lazybao asks for the token and does not show it. |
 | `BAO_CACERT` | A CA certificate file for TLS. |
 | `BAO_SKIP_VERIFY` | Do not verify the TLS certificate. |

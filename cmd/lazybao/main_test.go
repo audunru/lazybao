@@ -130,8 +130,8 @@ func TestBadSettings(t *testing.T) {
 	if code := run(nil, in, out, &errOut); code != 1 {
 		t.Fatalf("exit code = %d, want 1", code)
 	}
-	const want = "lazybao: the connection settings are not valid; check BAO_ADDR, BAO_CACERT, BAO_CAPATH, " +
-		"BAO_CLIENT_CERT, BAO_CLIENT_KEY and BAO_SKIP_VERIFY (or the VAULT_* names)\n"
+	const want = "lazybao: the connection settings are not valid; check the BAO_* and VAULT_* variables, " +
+		"for example BAO_ADDR, BAO_CACERT, BAO_CAPATH, BAO_CLIENT_CERT, BAO_CLIENT_KEY and BAO_SKIP_VERIFY\n"
 	if errOut.String() != want {
 		t.Errorf("stderr = %q, want %q", errOut.String(), want)
 	}

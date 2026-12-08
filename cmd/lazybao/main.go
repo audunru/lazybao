@@ -22,13 +22,13 @@ import (
 )
 
 // badSettings is the text when the client cannot start from the environment.
-const badSettings = "lazybao: the connection settings are not valid; check BAO_ADDR, BAO_CACERT, BAO_CAPATH, " +
-	"BAO_CLIENT_CERT, BAO_CLIENT_KEY and BAO_SKIP_VERIFY (or the VAULT_* names)"
+const badSettings = "lazybao: the connection settings are not valid; check the BAO_* and VAULT_* variables, " +
+	"for example BAO_ADDR, BAO_CACERT, BAO_CAPATH, BAO_CLIENT_CERT, BAO_CLIENT_KEY and BAO_SKIP_VERIFY"
 
 // usageEnv is the part of --help after the flags. It follows the "Connect" table in the README.
 const usageEnv = `
 Environment:
-  BAO_ADDR         the address of OpenBao (default http://127.0.0.1:8200)
+  BAO_ADDR         the address of OpenBao (default https://127.0.0.1:8200)
   BAO_TOKEN        the token; when it is not set, lazybao asks for it
   BAO_CACERT       a CA certificate file for TLS
   BAO_SKIP_VERIFY  do not verify the TLS certificate
