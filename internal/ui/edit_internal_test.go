@@ -331,6 +331,19 @@ func TestCheckAfterSaveKeepsNote(t *testing.T) {
 	}
 }
 
+// TestCheckKeepsHistory checks that the check read after a save keeps a version history that the
+// user opened before it came back, and that a failed check read drops it with the view.
+func TestCheckKeepsHistory(t *testing.T) {
+	v := viewOf(map[string]any{"k": "v"})
+	v.hist = &history{list: bao.History{Current: 1}}
+	if n := v.checked(bao.Secret{Version: 2, Data: map[string]any{"k": "new"}}, nil); n.hist == nil || n.s.Version != 2 {
+		t.Error("the check read closed the history, or did not read version 2")
+	}
+	if n := v.checked(bao.Secret{}, &bao.Error{Kind: bao.Denied, Status: 403}); n.hist != nil {
+		t.Error("a Denied check read kept the history")
+	}
+}
+
 // TestCheckDuringSaveWaits checks that a check read that comes while a save runs does not drop the
 // save: it runs again after the save.
 func TestCheckDuringSaveWaits(t *testing.T) {

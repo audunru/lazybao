@@ -704,6 +704,11 @@ func (v secretView) checked(s bao.Secret, err error) secretView {
 		}
 		n := newSecretView(v.mount, v.path).loaded(s, err)
 		n.readOnly, n.note = v.readOnly, v.note
+		// A history that the user opened after the new login stays open. Its diff and its new
+		// version compare with the version of this read.
+		if err == nil {
+			n.hist = v.hist
+		}
 		return n
 	case v.isNew && err == nil:
 		v.note = "a secret exists at this path now; a save will be refused"
