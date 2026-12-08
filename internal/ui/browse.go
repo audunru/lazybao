@@ -61,6 +61,9 @@ type browse struct {
 	focus focus
 	sec   secretView
 	seq   int
+	// hseq counts the requests of the version history, so that the result of an earlier one is
+	// dropped.
+	hseq int
 	// saves counts the saves, so that the result of an earlier save is dropped.
 	saves int
 	// checkAfterSave is true when a new login came during a save, or its check read came back
@@ -225,6 +228,10 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 			cmds = append(cmds, b.checkRead())
 		}
 		return b, tea.Batch(cmds...)
+	case versionsMsg:
+		return b.versions(msg), nil
+	case versionMsg:
+		return b.version(msg), nil
 	case idleMsg:
 		if msg.gen != b.gen || msg.seq != b.seq || b.focus != keysFocus {
 			return b, nil
@@ -417,7 +424,8 @@ func (b browse) relogin(gen int) (browse, tea.Cmd) {
 	if b.sec.saveErr == deniedSaveText {
 		b.sec.saveErr = ""
 	}
-	b.sec.waiting, b.sec.ask = false, askNone
+	// The history closes: a read of it that runs has the old login.
+	b.sec.waiting, b.sec.ask, b.sec.hist = false, askNone, nil
 	b.sec = b.sec.hideAll()
 	if b.sec.saving {
 		b.checkAfterSave = true
@@ -457,6 +465,16 @@ func (b browse) secretKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	if b.sec.saving && !key.Matches(msg, keyCtrlC) {
 		return b, nil
 	}
+	if b.sec.hist != nil {
+		b.sec.note = ""
+		var cmd tea.Cmd
+		b, cmd = b.historyKey(msg)
+		return b.afterKey(cmd)
+	}
+	if key.Matches(msg, keyVersions) && b.sec.canHistory() {
+		b.sec.note = ""
+		return b.openHistory()
+	}
 	switch {
 	// q in the editor is typed. ctrl+c comes here only when there are changes.
 	case key.Matches(msg, keyCtrlC) || !b.sec.editorOpen() && key.Matches(msg, keyQuit):
@@ -479,6 +497,12 @@ func (b browse) secretKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 		b.focus, b.sec = treeFocus, secretView{}
 		return b, nil
 	}
+	return b.afterKey(cmd)
+}
+
+// afterKey fits the secret view to its panel after a key, and moves the end of the idle time while
+// a value is shown.
+func (b browse) afterKey(cmd tea.Cmd) (browse, tea.Cmd) {
 	b.sec = b.sec.scroll(b.secretSize()).sized(b.secretSize())
 	if b.sec.anyShown() && !b.sec.editorOpen() {
 		b.sec.idleAt = b.clock.now().Add(b.hideAfter)

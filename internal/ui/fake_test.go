@@ -119,6 +119,18 @@ func (f *fakeClient) Versions(ctx context.Context, mount, path string) (bao.Hist
 	return f.versions(ctx, mount, path)
 }
 
+func (f *fakeClient) versionReadCalls() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.versionReads...)
+}
+
+func (f *fakeClient) historyCalls() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.histories...)
+}
+
 func (f *fakeClient) Write(ctx context.Context, mount, path string, data map[string]any, cas int) (int, error) {
 	f.mu.Lock()
 	f.writes = append(f.writes, fakeWrite{Path: mount + "/" + path, Data: data, CAS: cas})

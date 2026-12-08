@@ -83,7 +83,7 @@ func TestEditDeletedSecret(t *testing.T) {
 func TestEditNoKeys(t *testing.T) {
 	_, tm, f := openSecret(t, secrets(map[string]bao.Secret{"app/db": {Version: 1}}))
 	f.waitFor(t, "no keys")
-	f.waitFor(t, "e edit · h back · ? more · q quit")
+	f.waitFor(t, "e edit · v versions · h back · ? more · q quit")
 	tm.Send(keyE)
 	f.waitFor(t, "version 1 · edit · 0 staged")
 	// enter with no key at the cursor does nothing.
