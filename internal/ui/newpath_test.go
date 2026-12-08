@@ -77,7 +77,7 @@ func TestNewPathSaveShowsInTree(t *testing.T) {
 	f.waitFor(t, "new secret · edit · 0 staged")
 	f.waitFor(t, "no keys")
 	f.waitFor(t, "n add key")
-	if strings.Contains(f.current(), "·       new1") {
+	if strings.Contains(f.current(), "·       new1") || strings.Contains(f.current(), "·     * new1") {
 		t.Error("the tree shows the new path before the save")
 	}
 	tm.Send(keyS)
@@ -91,9 +91,9 @@ func TestNewPathSaveShowsInTree(t *testing.T) {
 	f.waitFor(t, "added    api")
 	tm.Send(keyY)
 	f.waitFor(t, "saved version 1")
-	f.waitFor(t, "·       new1")
+	f.waitFor(t, "·     * new1")
 	tm.Send(keyH)
-	f.waitFor(t, ">       new1")
+	f.waitFor(t, ">     * new1")
 	finish(t, tm, keyQ)
 	writes := c.writeCalls()
 	if len(writes) != 1 {
@@ -123,7 +123,7 @@ func TestNewPathNewFolders(t *testing.T) {
 	f.waitFor(t, "saved version 1")
 	f.waitFor(t, "▾ fresh/")
 	f.waitFor(t, "▾ dir/")
-	f.waitFor(t, "·         s1")
+	f.waitFor(t, "·       * s1")
 	waitCalls(t, c, 4)
 	finish(t, tm, keyQ)
 	// The two LISTs run at the same time, so their order is not fixed.
@@ -149,7 +149,7 @@ func TestNewPathListsClosedMount(t *testing.T) {
 	f.waitFor(t, "saved version 1")
 	f.waitFor(t, "    other")
 	f.waitFor(t, "        db")
-	f.waitFor(t, "·       new1")
+	f.waitFor(t, "·     * new1")
 	finish(t, tm, keyQ)
 }
 
@@ -257,11 +257,11 @@ func TestNewPathOldListKeepsNode(t *testing.T) {
 	close(release)
 	<-done
 	tm.Send(keyH)
-	f.waitFor(t, ">       new1")
+	f.waitFor(t, ">     * new1")
 	// More keys give the old result time to come back; the row stays.
 	tm.Send(keyK)
 	tm.Send(keyJ)
-	f.waitFor(t, ">       new1")
+	f.waitFor(t, ">     * new1")
 	f.waitFor(t, "        db")
 	finish(t, tm, keyQ)
 }

@@ -199,6 +199,7 @@ func savingBrowse(read bao.Secret) browse {
 	b := browse{
 		client: readStub{s: read}, ctx: context.Background(), tree: newTree([]string{"secret"}),
 		focus: keysFocus, sec: viewOf(map[string]any{"k": "old"}).startEdit(), saves: 1,
+		written: map[string]bool{},
 	}
 	b.sec.staged = map[string]any{"k": "new"}
 	b.sec.saving = true

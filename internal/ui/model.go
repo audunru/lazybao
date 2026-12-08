@@ -80,6 +80,9 @@ type model struct {
 	// keep is true when the token died with changes or while a save ran: the next login keeps
 	// browse. asking is true while the login or the connecting screen shows the quit question.
 	keep, asking bool
+	// written holds "<mount>/<path>" of each secret that a save wrote in this session. Each browse
+	// of the session shares it.
+	written map[string]bool
 }
 
 // Options are the settings of the UI.
@@ -113,7 +116,7 @@ func newModel(c bao.Client, opts Options, clk clock) tea.Model {
 	ctx, cancel := context.WithCancel(context.Background())
 	m := model{
 		client: c, opts: opts, state: login, input: in, ctx: ctx, cancel: cancel, width: 80, height: 24,
-		clock: clk, help: newHelp(),
+		clock: clk, help: newHelp(), written: map[string]bool{},
 	}
 	if c.HasToken() {
 		m.state = connecting
@@ -176,7 +179,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case !msg.recheck:
 			// A new login makes the tree again; the check at expiry keeps it.
 			m.gen++
-			m.browse, load = newBrowse(m.ctx, m.client, m.opts, m.gen, m.clock)
+			m.browse, load = newBrowse(m.ctx, m.client, m.opts, m.gen, m.clock, m.written)
 			m.sent = m.browseSize()
 			m.browse, _ = m.browse.update(m.sent)
 		}
