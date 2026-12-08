@@ -17,6 +17,7 @@ import (
 
 	"github.com/audunru/lazybao/internal/bao"
 	"github.com/audunru/lazybao/internal/buildinfo"
+	"github.com/audunru/lazybao/internal/hints"
 	"github.com/audunru/lazybao/internal/ui"
 )
 
@@ -34,6 +35,7 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 	fs.Func("mount", "a KV v2 mount to show (repeatable); lazybao then does not list the mounts", parseMount(&mounts))
 	hideAfter := fs.Duration("hide-after", 30*time.Second, "hide shown values after this idle time")
 	readOnly := fs.Bool("read-only", false, "disable all writes")
+	hintsFile := fs.String("hints", "", "a JSON `file` with a text for each <mount>/<path>, shown on quit under each written path (default $LAZYBAO_HINTS)")
 	err := fs.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
 		fs.SetOutput(stdout)
@@ -58,6 +60,17 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stdout, buildinfo.String())
 		return 0
 	}
+	if *hintsFile == "" {
+		*hintsFile = os.Getenv("LAZYBAO_HINTS")
+	}
+	var hintTexts map[string]string
+	if *hintsFile != "" {
+		if hintTexts, err = hints.Load(*hintsFile); err != nil {
+			// The error has the file name and the position only, no text from the file.
+			_, _ = fmt.Fprintf(stderr, "lazybao: %v\n", err)
+			return 2
+		}
+	}
 	if err := disableCoreDumps(); err != nil {
 		_, _ = fmt.Fprintf(stderr, "lazybao: cannot disable core dumps: %v\n", err)
 	}
@@ -72,7 +85,10 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 		return 1
 	}
 	final, err := newProgram(ui.Safe(ui.New(client, ui.Options{Mounts: mounts, HideAfter: *hideAfter, ReadOnly: *readOnly})), stdin, stdout).Run()
-	return exitCode(final, err, stderr)
+	code := exitCode(final, err, stderr)
+	// The alternate screen is closed now, so the summary stays in the terminal.
+	_, _ = io.WriteString(stdout, ui.Summary(final, hintTexts))
+	return code
 }
 
 // parseMount returns the function for the --mount flag. It adds the mount name without the

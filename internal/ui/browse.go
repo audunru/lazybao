@@ -77,11 +77,14 @@ type browse struct {
 	clock     clock
 	hideAfter time.Duration
 	readOnly  bool // --read-only: the secret view does not start edit mode
+	// written holds "<mount>/<path>" of each secret that a save wrote in this session. The model
+	// owns it, so that it stays after a new login.
+	written map[string]bool
 }
 
 // newBrowse makes the browse screen for login gen. With opts.Mounts it makes no request; else the
-// command lists the mounts. clk makes the waits of the idle hide.
-func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int, clk clock) (browse, tea.Cmd) {
+// command lists the mounts. clk makes the waits of the idle hide. A save adds its path to written.
+func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int, clk clock, written map[string]bool) (browse, tea.Cmd) {
 	in := textinput.New()
 	in.Prompt = "/"
 	// As in the token field: no ctrl+v, which reads the clipboard with an external program.
@@ -97,7 +100,7 @@ func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int, clk clo
 	g.SetStyles(st)
 	b := browse{
 		client: c, ctx: ctx, gen: gen, tree: newTree(opts.Mounts), visible: 1, filter: in, goTo: g,
-		clock: clk, hideAfter: opts.HideAfter, readOnly: opts.ReadOnly,
+		clock: clk, hideAfter: opts.HideAfter, readOnly: opts.ReadOnly, written: written,
 	}
 	if len(opts.Mounts) > 0 {
 		return b, nil
@@ -207,6 +210,9 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 			return b, nil
 		}
 		wasNew := b.sec.isNew
+		if msg.err == nil {
+			b.written[writtenKey(b.sec.mount, b.sec.path)] = true
+		}
 		b.sec = b.sec.saved(msg.version, msg.err).scroll(b.secretSize())
 		var cmds []tea.Cmd
 		if wasNew && msg.err == nil {
@@ -836,7 +842,7 @@ func (b browse) view(width, height int) string {
 	}
 	top := max(min(b.offset, b.cursor), b.cursor-inner+1, 0)
 	for i := top; i < len(rows) && i < top+inner; i++ {
-		left = append(left, rowLine(rows[i], i == b.cursor, b.focus))
+		left = append(left, rowLine(rows[i], i == b.cursor, b.focus, b.written))
 	}
 	if b.cursor < len(rows) {
 		path, detail = selected(rows, b.cursor)
@@ -917,8 +923,8 @@ func cut(s string, width int) string {
 
 // rowLine is the text of a tree row: the cursor marker, the indent, the open marker and the name.
 // The cursor marker is "· " while the keys have focus, so that only the panel with the focus shows
-// "> ".
-func rowLine(r row, cursor bool, f focus) string {
+// "> ". A secret in written has "* " in the place of the open marker.
+func rowLine(r row, cursor bool, f focus, written map[string]bool) string {
 	cur := "  "
 	switch {
 	case cursor && f == keysFocus:
@@ -931,6 +937,9 @@ func rowLine(r row, cursor bool, f focus) string {
 		return cur + indent + "  " + clean(r.text)
 	}
 	marker := "  "
+	if r.n.kind == secretKind && written[writtenKey(r.n.mount, r.n.path)] {
+		marker = "* "
+	}
 	if r.n.kind != secretKind {
 		marker = "▸ "
 		if r.n.open {

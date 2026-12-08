@@ -4,7 +4,7 @@ A terminal UI for OpenBao KV v2 secrets. It is modelled on the OpenBao web UI.
 
 **Status: Not ready for use.** The program connects to OpenBao and logs in with a token. It
 can browse the paths, show a secret, change, add and delete its keys, and show its version history.
-There is no release yet.
+On quit, it lists the paths that it wrote. There is no release yet.
 
 ## Build from source
 
@@ -195,6 +195,58 @@ with the version that you read, and you can change more keys before you save. Wh
 a version newer than the one that you read, `e` shows a note: open the secret again first. `s` and `y` write
 one new version, with the version that you read as `cas`. So OpenBao refuses the write when
 somebody wrote a newer version. `--read-only` blocks `e`.
+
+## Session summary and hints
+
+The tree shows `*` before each secret that lazybao wrote in this session. When you quit, lazybao
+prints the paths that it wrote, after the terminal UI closes. It prints no values. When it wrote
+nothing, it prints nothing. A save that failed is not in the list.
+
+```text
+lazybao wrote these paths in this session:
+  secret/app/db
+  secret/app/production
+    Restart the app to load the change: <command>
+```
+
+A hint file adds a text under a written path, for example the next step after a change. It is a
+JSON object that maps `<mount>/<path>` to a text:
+
+```json
+{"secret/app/production": "Restart the app to load the change: <command>"}
+```
+
+Give the file with `--hints <file>` or `LAZYBAO_HINTS=<file>`. The flag wins. lazybao only prints
+the text. It never runs it. When the file cannot be read or is not valid, lazybao does not start.
+The message gives the file name and the line and column of the error, and no other text from the
+file.
+
+## Run with Docker
+
+The image is `ghcr.io/audunru/lazybao`. The release workflow publishes it; there is no release
+yet.
+
+When OpenBao runs in a container with no published port, start lazybao in the network namespace of
+that container. lazybao then connects to OpenBao on `127.0.0.1`:
+
+```sh
+docker run --rm -it --network container:<openbao-container> \
+  -e BAO_ADDR=http://127.0.0.1:8200 \
+  ghcr.io/audunru/lazybao
+```
+
+To use a hint file, mount it read-only and set `LAZYBAO_HINTS`:
+
+```sh
+docker run --rm -it --network container:<openbao-container> \
+  -e BAO_ADDR=http://127.0.0.1:8200 \
+  -v "$PWD/hints.json:/hints.json:ro" -e LAZYBAO_HINTS=/hints.json \
+  ghcr.io/audunru/lazybao
+```
+
+Do not give the token with `-e BAO_TOKEN=<token>` on the command line: the shell history and the
+process list keep it. Without `BAO_TOKEN`, lazybao asks for the token. The summary goes to the
+terminal of `docker run`.
 
 ## License
 
