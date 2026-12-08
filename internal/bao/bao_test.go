@@ -284,6 +284,9 @@ func TestFromEnvNoTokenFile(t *testing.T) {
 		"white space": func(t *testing.T, file string) {
 			writeFile(t, file, " \n")
 		},
+		"non-printable": func(t *testing.T, file string) {
+			writeFile(t, file, "s.abc\nxyz\n")
+		},
 		"directory": func(t *testing.T, file string) {
 			if err := os.Mkdir(file, 0o700); err != nil {
 				t.Fatal(err)

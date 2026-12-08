@@ -53,7 +53,8 @@ lazybao reads the standard client environment variables:
 
 When a `BAO_*` variable is not set, the client also reads the same name with `VAULT_`.
 
-lazybao does not run token helpers (`token_helper` in the CLI configuration). The token from
+lazybao does not run token helpers and does not read the CLI configuration. When `token_helper`
+is set there, the `bao` CLI does not use `~/.vault-token`, but lazybao still does. The token from
 `~/.vault-token` can be a root token from an earlier session: the top line shows its display name
 and its policies.
 
