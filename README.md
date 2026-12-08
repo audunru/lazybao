@@ -3,8 +3,8 @@
 A terminal UI for OpenBao KV v2 secrets. It is modelled on the OpenBao web UI.
 
 **Status: Not ready for use.** The program connects to OpenBao and logs in with a token. It
-can browse the paths, show the current version of a secret and change its values. It cannot add
-or delete keys yet. There is no release yet.
+can browse the paths, show a secret, change, add and delete its keys, and show its version history.
+There is no release yet.
 
 ## Build from source
 
@@ -85,6 +85,7 @@ show them.
 | `enter` | show or hide the value at the cursor |
 | `a` | show all values; when all are shown, hide all |
 | `y` | copy the value at the cursor to the clipboard (OSC 52, see below) |
+| `v` | open the version history (see "Versions") |
 | `h`, `←`, `esc` | back to the tree. The values are hidden and dropped |
 | `?` | show or hide all keys |
 | `q`, `ctrl+c` | quit |
@@ -167,6 +168,32 @@ token cannot read the secret, the staged changes are lost, and lazybao names the
 Known limitation: you cannot edit a string value with a tab, a carriage return, another control
 character or the replacement character U+FFFD in this version. The editor would change it. lazybao
 shows a note and opens no editor.
+
+## Versions
+
+`v` on a secret opens its version history, also when the current version is deleted or destroyed.
+The list shows the versions newest first, with the created time and the state: `current`,
+`deleted` or `destroyed`. The token needs `read` on the metadata path of the secret.
+
+| Key | Action |
+|---|---|
+| `j`/`k`, `↓`/`↑` | move the cursor |
+| `enter` | view the version. The values are hidden; the keys are the same as in View |
+| `d` | diff the version against the version that you read |
+| `e` | make a new version from the version ("Create new version from" in the web UI) |
+| `h`, `←`, `esc` | back: from a view or a diff to the list, from the list to the secret |
+| `?` | show or hide all keys |
+
+`d` and `e` also work in the view of a version.
+
+The diff lists only the keys that changed: `+` for a key that only the version that you read has,
+`-` for a key that only the old version has, `~` for a changed value. The values are hidden.
+`enter` shows the two values of the key at the cursor.
+
+`e` starts edit mode with the data of the old version. The markers and the save question compare
+with the version that you read, and you can change more keys before you save. `s` and `y` write
+one new version, with the version that you read as `cas`. So OpenBao refuses the write when
+somebody wrote a newer version. `--read-only` blocks `e`.
 
 ## License
 
