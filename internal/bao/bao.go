@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,6 +34,10 @@ type Client interface {
 	// Read returns the current version of the secret at <mount>/data/<path>. A deleted or
 	// destroyed version is not an error: Secret says which it is.
 	Read(ctx context.Context, mount, path string) (Secret, error)
+	// ReadVersion returns version of the secret at <mount>/data/<path>, as Read does.
+	ReadVersion(ctx context.Context, mount, path string, version int) (Secret, error)
+	// Versions returns the version list of the secret at <mount>/metadata/<path>.
+	Versions(ctx context.Context, mount, path string) (History, error)
 	// Write writes data as the new version of the secret at <mount>/data/<path>. It is a full
 	// write: data replaces all keys. cas is the version that the caller read (0 for a new path).
 	// A cas that is not the current version gives Kind Conflict. It returns the new version.
@@ -45,6 +50,20 @@ type Secret struct {
 	Data      map[string]any // nil when the version is deleted or destroyed
 	Deleted   bool           // data is null and metadata.deletion_time is set
 	Destroyed bool           // data is null and metadata.destroyed is true
+}
+
+// History is the version list of a secret: the versions that the server keeps, newest first.
+type History struct {
+	Current  int
+	Versions []Version
+}
+
+// Version is one entry of a version list. It holds no data.
+type Version struct {
+	Number    int
+	Created   time.Time
+	Deleted   bool // deletion_time is set and not in the future
+	Destroyed bool
 }
 
 // TokenInfo holds the facts about a token that the status line shows. It never holds the token.
@@ -186,8 +205,17 @@ func (c *client) List(ctx context.Context, mount, path string) ([]string, error)
 }
 
 func (c *client) Read(ctx context.Context, mount, path string) (Secret, error) {
+	return c.read(ctx, mount, path, nil)
+}
+
+func (c *client) ReadVersion(ctx context.Context, mount, path string, version int) (Secret, error) {
+	return c.read(ctx, mount, path, map[string][]string{"version": {strconv.Itoa(version)}})
+}
+
+// read reads <mount>/data/<path> with the query; a nil query reads the current version.
+func (c *client) read(ctx context.Context, mount, path string, query map[string][]string) (Secret, error) {
 	const op = "read the secret"
-	s, err := c.api.Logical().ReadWithContext(ctx, mount+"/data/"+path)
+	s, err := c.api.Logical().ReadWithDataWithContext(ctx, mount+"/data/"+path, query)
 	if err != nil {
 		return Secret{}, classify(ctx, c.api, op, err)
 	}
@@ -219,6 +247,64 @@ func (c *client) Read(ctx context.Context, mount, path string) (Secret, error) {
 		return Secret{}, &Error{Kind: Other, Op: op}
 	}
 	return out, nil
+}
+
+func (c *client) Versions(ctx context.Context, mount, path string) (History, error) {
+	const op = "read the versions"
+	s, err := c.api.Logical().ReadWithContext(ctx, mount+"/metadata/"+path)
+	if err != nil {
+		return History{}, classify(ctx, c.api, op, err)
+	}
+	if s == nil {
+		return History{}, &Error{Kind: Other, Op: op, Status: 404}
+	}
+	bad := &Error{Kind: Other, Op: op}
+	current, ok := number(s.Data["current_version"])
+	if !ok {
+		return History{}, bad
+	}
+	all, ok := s.Data["versions"].(map[string]any)
+	if !ok {
+		return History{}, bad
+	}
+	h := History{Current: current, Versions: make([]Version, 0, len(all))}
+	now := time.Now()
+	for k, raw := range all {
+		m, _ := raw.(map[string]any)
+		n, err := strconv.Atoi(k)
+		created, cerr := time.Parse(time.RFC3339Nano, str(m["created_time"]))
+		if m == nil || err != nil || cerr != nil {
+			return History{}, bad
+		}
+		v := Version{Number: n, Created: created}
+		v.Destroyed, _ = m["destroyed"].(bool)
+		if del := str(m["deletion_time"]); del != "" {
+			t, err := time.Parse(time.RFC3339Nano, del)
+			if err != nil {
+				return History{}, bad
+			}
+			v.Deleted = !t.After(now)
+		}
+		h.Versions = append(h.Versions, v)
+	}
+	slices.SortFunc(h.Versions, func(a, b Version) int { return b.Number - a.Number })
+	return h, nil
+}
+
+// number gives v as an int when it is a json.Number with an integer.
+func number(v any) (int, bool) {
+	n, ok := v.(json.Number)
+	if !ok {
+		return 0, false
+	}
+	i, err := n.Int64()
+	return int(i), err == nil
+}
+
+// str gives v when it is a string, else "".
+func str(v any) string {
+	s, _ := v.(string)
+	return s
 }
 
 func (c *client) Write(ctx context.Context, mount, path string, data map[string]any, cas int) (int, error) {

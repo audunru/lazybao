@@ -482,3 +482,101 @@ func TestWriteBadResponse(t *testing.T) {
 		t.Errorf("Op = %q", be.Op)
 	}
 }
+
+func TestReadVersionSendsVersion(t *testing.T) {
+	c, paths := listClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("version") != "2" {
+			t.Errorf("query = %q; want version=2", r.URL.RawQuery)
+		}
+		reply(200, "application/json", `{"data":{"data":{"a":"x"},`+
+			`"metadata":{"version":2,"deletion_time":"","destroyed":false}}}`)(w, r)
+	})
+	s, err := c.ReadVersion(context.Background(), "secret", "a/b", 2)
+	if err != nil {
+		t.Fatalf("ReadVersion: %v", err)
+	}
+	if p := *paths; len(p) != 1 || p[0] != "/v1/secret/data/a/b" {
+		t.Errorf("paths = %v", p)
+	}
+	if s.Version != 2 || s.Data["a"] != "x" {
+		t.Errorf("secret = %+v", s)
+	}
+}
+
+func TestReadSendsNoVersion(t *testing.T) {
+	c, _ := listClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RawQuery != "" {
+			t.Errorf("query = %q; want none", r.URL.RawQuery)
+		}
+		reply(200, "application/json", `{"data":{"data":{},"metadata":{"version":1}}}`)(w, r)
+	})
+	if _, err := c.Read(context.Background(), "secret", "a"); err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+}
+
+func TestVersions(t *testing.T) {
+	c, paths := listClient(t, reply(200, "application/json", `{"data":{"current_version":4,`+
+		`"custom_metadata":{"note":"`+marker+`"},"versions":{`+
+		`"2":{"created_time":"2026-12-05T14:27:16.123456Z","deletion_time":"2026-12-06T00:00:00Z","destroyed":false},`+
+		`"10":{"created_time":"2026-12-07T08:00:00Z","deletion_time":"","destroyed":false},`+
+		`"3":{"created_time":"2026-12-05T15:00:00Z","deletion_time":"","destroyed":true},`+
+		`"4":{"created_time":"2026-12-06T09:00:00Z","deletion_time":"2099-01-01T00:00:00Z","destroyed":false}}}}`))
+	h, err := c.Versions(context.Background(), "secret", "a/b")
+	if err != nil {
+		t.Fatalf("Versions: %v", err)
+	}
+	if p := *paths; len(p) != 1 || p[0] != "/v1/secret/metadata/a/b" {
+		t.Errorf("paths = %v", p)
+	}
+	want := []Version{
+		{Number: 10, Created: time.Date(2026, 12, 7, 8, 0, 0, 0, time.UTC)},
+		{Number: 4, Created: time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)},
+		{Number: 3, Created: time.Date(2026, 12, 5, 15, 0, 0, 0, time.UTC), Destroyed: true},
+		{Number: 2, Created: time.Date(2026, 12, 5, 14, 27, 16, 123456000, time.UTC), Deleted: true},
+	}
+	if h.Current != 4 || len(h.Versions) != len(want) {
+		t.Fatalf("history = %+v", h)
+	}
+	for i, v := range h.Versions {
+		if v.Number != want[i].Number || !v.Created.Equal(want[i].Created) || v.Deleted != want[i].Deleted ||
+			v.Destroyed != want[i].Destroyed {
+			t.Errorf("version %d = %+v; want %+v", i, v, want[i])
+		}
+	}
+}
+
+func TestVersionsNotFound(t *testing.T) {
+	c, _ := listClient(t, reply(404, "application/json", ``))
+	_, err := c.Versions(context.Background(), "secret", "a")
+	wantKind(t, err, Other, 404)
+}
+
+func TestVersionsDenied(t *testing.T) {
+	c, _ := listClient(t, reply(403, "application/json", `{"errors":["`+marker+`"]}`))
+	_, err := c.Versions(context.Background(), "secret", "a")
+	wantKind(t, err, Denied, 403)
+	if strings.Contains(err.Error(), marker) {
+		t.Errorf("error text holds the body: %v", err)
+	}
+}
+
+func TestVersionsBadShape(t *testing.T) {
+	for name, body := range map[string]string{
+		"no current":        `{"data":{"versions":{}}}`,
+		"no versions":       `{"data":{"current_version":1}}`,
+		"bad number":        `{"data":{"current_version":1,"versions":{"x":{"created_time":"2026-12-05T14:27:16Z"}}}}`,
+		"bad created":       `{"data":{"current_version":1,"versions":{"1":{"created_time":"` + marker + `"}}}}`,
+		"bad deletion":      `{"data":{"current_version":1,"versions":{"1":{"created_time":"2026-12-05T14:27:16Z","deletion_time":"x"}}}}`,
+		"version not a map": `{"data":{"current_version":1,"versions":{"1":"x"}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _ := listClient(t, reply(200, "application/json", body))
+			_, err := c.Versions(context.Background(), "secret", "a")
+			wantKind(t, err, Other, 0)
+			if strings.Contains(err.Error(), marker) {
+				t.Errorf("error text holds the body: %v", err)
+			}
+		})
+	}
+}

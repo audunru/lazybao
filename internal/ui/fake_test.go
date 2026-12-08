@@ -22,7 +22,10 @@ type fakeClient struct {
 	mounts func(ctx context.Context) ([]string, error)
 	list   func(ctx context.Context, mount, path string) ([]string, error)
 	read   func(ctx context.Context, mount, path string) (bao.Secret, error)
-	write  func(ctx context.Context, mount, path string, data map[string]any, cas int) (int, error)
+	// readVersion and versions are for the version history.
+	readVersion func(ctx context.Context, mount, path string, version int) (bao.Secret, error)
+	versions    func(ctx context.Context, mount, path string) (bao.History, error)
+	write       func(ctx context.Context, mount, path string, data map[string]any, cas int) (int, error)
 
 	mu      sync.Mutex
 	token   string
@@ -30,7 +33,11 @@ type fakeClient struct {
 	nMounts int      // the number of ListMounts calls
 	listed  []string // mount + "/" + path of each List call
 	reads   []string // mount + "/" + path of each Read call
-	writes  []fakeWrite
+	// versionReads is mount + "/" + path + "@" + version of each ReadVersion call. histories is
+	// mount + "/" + path of each Versions call.
+	versionReads []string
+	histories    []string
+	writes       []fakeWrite
 }
 
 // fakeWrite is one Write call.
@@ -90,6 +97,26 @@ func (f *fakeClient) Read(ctx context.Context, mount, path string) (bao.Secret, 
 		return bao.Secret{}, nil
 	}
 	return f.read(ctx, mount, path)
+}
+
+func (f *fakeClient) ReadVersion(ctx context.Context, mount, path string, version int) (bao.Secret, error) {
+	f.mu.Lock()
+	f.versionReads = append(f.versionReads, mount+"/"+path+"@"+strconv.Itoa(version))
+	f.mu.Unlock()
+	if f.readVersion == nil {
+		return bao.Secret{Version: version}, nil
+	}
+	return f.readVersion(ctx, mount, path, version)
+}
+
+func (f *fakeClient) Versions(ctx context.Context, mount, path string) (bao.History, error) {
+	f.mu.Lock()
+	f.histories = append(f.histories, mount+"/"+path)
+	f.mu.Unlock()
+	if f.versions == nil {
+		return bao.History{}, nil
+	}
+	return f.versions(ctx, mount, path)
 }
 
 func (f *fakeClient) Write(ctx context.Context, mount, path string, data map[string]any, cas int) (int, error) {

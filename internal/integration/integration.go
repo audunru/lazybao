@@ -320,3 +320,28 @@ func currentVersion(ctx context.Context, c *client, path string) (int, error) {
 	}
 	return md.Data.CurrentVersion, err
 }
+
+// DeleteVersion deletes version of path with the root token (soft delete: the data can come
+// back). It stops the test on an error. The message names the path and the status only.
+func DeleteVersion(t *testing.T, path string, version int) {
+	t.Helper()
+	versionOp(t, "delete", path, version)
+}
+
+// DestroyVersion destroys version of path with the root token, as DeleteVersion.
+func DestroyVersion(t *testing.T, path string, version int) {
+	t.Helper()
+	versionOp(t, "destroy", path, version)
+}
+
+// versionOp sends {"versions": [version]} to <mount>/<op>/<path>.
+func versionOp(t *testing.T, op, path string, version int) {
+	t.Helper()
+	Setup(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := newClient(seed.RootToken).do(ctx, http.MethodPost, seed.Mount+"/"+op+"/"+path,
+		map[string]any{"versions": []int{version}}, nil); err != nil {
+		t.Fatalf("%s version %d of %s: %v", op, version, path, err)
+	}
+}

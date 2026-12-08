@@ -260,3 +260,85 @@ func TestWriteConflictReal(t *testing.T) {
 		t.Errorf("version = %d; want 2", v)
 	}
 }
+
+// versionedData is the data of version n (from 1) of the versioned seed secret.
+func versionedData(t *testing.T, n int) map[string]any {
+	t.Helper()
+	for _, sec := range seed.Secrets() {
+		if sec.Path == seed.Prefix+"/app/versioned" {
+			return sec.Versions[n-1]
+		}
+	}
+	t.Fatal("no versioned seed secret")
+	return nil
+}
+
+func TestVersionsBothTokens(t *testing.T) {
+	for _, token := range []string{seed.RootToken, seed.NarrowToken} {
+		h, err := connect(t, token).Versions(context.Background(), "secret", seed.Prefix+"/app/versioned")
+		integration.LogErr(t, err)
+		if err != nil {
+			t.Fatal("Versions failed")
+		}
+		if h.Current != 3 || len(h.Versions) != 3 {
+			t.Fatalf("current = %d, versions = %d; want 3 and 3", h.Current, len(h.Versions))
+		}
+		for i, v := range h.Versions {
+			if v.Number != 3-i || v.Created.IsZero() || v.Deleted || v.Destroyed {
+				t.Errorf("version %d = %+v", i, v)
+			}
+		}
+	}
+}
+
+func TestVersionsDeletedAndDestroyed(t *testing.T) {
+	path := integration.EditPath(t)
+	for _, v := range seed.EditValues()[:3] {
+		integration.Put(t, path, map[string]any{"k": v})
+	}
+	integration.DeleteVersion(t, path, 1)
+	integration.DestroyVersion(t, path, 2)
+	h, err := connect(t, seed.RootToken).Versions(context.Background(), "secret", path)
+	integration.LogErr(t, err)
+	if err != nil {
+		t.Fatal("Versions failed")
+	}
+	if len(h.Versions) != 3 || !h.Versions[2].Deleted || !h.Versions[1].Destroyed ||
+		h.Versions[0].Deleted || h.Versions[0].Destroyed {
+		t.Errorf("history = %+v", h)
+	}
+}
+
+func TestVersionsNarrowDenied(t *testing.T) {
+	_, err := connect(t, seed.NarrowToken).Versions(context.Background(), "secret", seed.Prefix+"/other/config")
+	integration.LogErr(t, err)
+	wantKind(t, err, bao.Denied)
+}
+
+func TestReadVersion(t *testing.T) {
+	for _, token := range []string{seed.RootToken, seed.NarrowToken} {
+		s, err := connect(t, token).ReadVersion(context.Background(), "secret", seed.Prefix+"/app/versioned", 1)
+		integration.LogErr(t, err)
+		if err != nil {
+			t.Fatal("ReadVersion failed")
+		}
+		if s.Version != 1 || !reflect.DeepEqual(s.Data, versionedData(t, 1)) {
+			t.Error("ReadVersion did not give version 1 with its data")
+		}
+	}
+}
+
+func TestReadVersionDeleted(t *testing.T) {
+	path := integration.EditPath(t)
+	integration.Put(t, path, map[string]any{"k": seed.EditValues()[0]})
+	integration.Put(t, path, map[string]any{"k": seed.EditValues()[1]})
+	integration.DeleteVersion(t, path, 1)
+	s, err := connect(t, seed.RootToken).ReadVersion(context.Background(), "secret", path, 1)
+	integration.LogErr(t, err)
+	if err != nil {
+		t.Fatal("ReadVersion failed")
+	}
+	if s.Version != 1 || !s.Deleted || s.Data != nil {
+		t.Errorf("version 1: Version %d, Deleted %v, has data %v", s.Version, s.Deleted, s.Data != nil)
+	}
+}
