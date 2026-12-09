@@ -2,9 +2,26 @@
 
 A terminal UI for OpenBao KV v2 secrets. It is modelled on the OpenBao web UI.
 
-**Status: Not ready for use.** The program connects to OpenBao and logs in with a token. It
-can browse the paths, show a secret, change, add and delete its keys, and show its version history.
-On quit, it lists the paths that it wrote.
+**Status: v1.** All functions of the [v1 design](https://github.com/audunru/lazybao/issues/1) are
+in. The program connects to OpenBao and logs in with a token. It can browse the paths, show a
+secret, change, add and delete its keys, and show its version history. On quit, it lists the paths
+that it wrote.
+
+## Install
+
+Each [release](https://github.com/audunru/lazybao/releases) has an archive for Linux and macOS, on
+amd64 and arm64: `lazybao_<version>_<os>_<arch>.tar.gz`. Download one, verify it, and extract the
+binary:
+
+```sh
+gh release download v<version> --repo audunru/lazybao -p 'lazybao_<version>_<os>_<arch>.tar.gz'
+gh attestation verify lazybao_<version>_<os>_<arch>.tar.gz --repo audunru/lazybao
+tar -xzf lazybao_<version>_<os>_<arch>.tar.gz lazybao
+./lazybao --version
+```
+
+[Verify a release](SECURITY.md#verify-a-release) shows how to verify the binary and the image too.
+For the image, see [Run with Docker](#run-with-docker).
 
 ## Build from source
 
@@ -231,6 +248,8 @@ file.
 ## Run with Docker
 
 The image is `ghcr.io/audunru/lazybao`. The release workflow publishes it.
+The examples use the `latest` tag. A version tag, such as `ghcr.io/audunru/lazybao:0.1.0` (no `v`),
+pins one release.
 
 When OpenBao runs in a container with no published port, start lazybao in the network namespace of
 that container. lazybao then connects to OpenBao on `127.0.0.1`:
