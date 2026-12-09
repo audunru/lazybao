@@ -4,7 +4,7 @@ A terminal UI for OpenBao KV v2 secrets. It is modelled on the OpenBao web UI.
 
 **Status: Not ready for use.** The program connects to OpenBao and logs in with a token. It
 can browse the paths, show a secret, change, add and delete its keys, and show its version history.
-On quit, it lists the paths that it wrote. There is no release yet.
+On quit, it lists the paths that it wrote.
 
 ## Build from source
 
@@ -230,8 +230,7 @@ file.
 
 ## Run with Docker
 
-The image is `ghcr.io/audunru/lazybao`. The release workflow publishes it; there is no release
-yet.
+The image is `ghcr.io/audunru/lazybao`. The release workflow publishes it.
 
 When OpenBao runs in a container with no published port, start lazybao in the network namespace of
 that container. lazybao then connects to OpenBao on `127.0.0.1`:
