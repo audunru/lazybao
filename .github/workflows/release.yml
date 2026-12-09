@@ -1,7 +1,11 @@
 name: Release
 
+# Release only after CI passed on the pushed commit. The ruleset does not require a PR branch to
+# be up to date, so a merged commit can differ from the commit that CI tested in the PR.
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
@@ -17,6 +21,10 @@ jobs:
     name: release
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push')
     steps:
       # The release must be made with a PAT: a release made with GITHUB_TOKEN does not start
       # publish.yml.
@@ -24,6 +32,9 @@ jobs:
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
           fetch-depth: 0
+          # The commit that CI tested. semantic-release makes no release when main has moved on;
+          # the CI run of the newer commit starts the next release.
+          ref: ${{ github.event.workflow_run.head_sha }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
