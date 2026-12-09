@@ -10,14 +10,25 @@ that it wrote.
 ## Install
 
 Each [release](https://github.com/audunru/lazybao/releases) has an archive for Linux and macOS, on
-amd64 and arm64: `lazybao_<version>_<os>_<arch>.tar.gz`. Download one, verify it, and extract the
+amd64 and arm64, and a `checksums.txt`. Download an archive, check its checksum, and extract the
 binary:
 
 ```sh
-gh release download v<version> --repo audunru/lazybao -p 'lazybao_<version>_<os>_<arch>.tar.gz'
-gh attestation verify lazybao_<version>_<os>_<arch>.tar.gz --repo audunru/lazybao
-tar -xzf lazybao_<version>_<os>_<arch>.tar.gz lazybao
+version=0.1.0
+platform=linux_amd64 # or linux_arm64, darwin_amd64, darwin_arm64
+base=https://github.com/audunru/lazybao/releases/download/v$version
+curl -fsSLO "$base/lazybao_${version}_${platform}.tar.gz"
+curl -fsSLO "$base/checksums.txt"
+sha256sum --ignore-missing -c checksums.txt # macOS: shasum -a 256 --ignore-missing -c checksums.txt
+tar -xzf "lazybao_${version}_${platform}.tar.gz" lazybao
 ./lazybao --version
+```
+
+The checksum shows that the archive matches the release. To check that the release was built from
+this repo, verify its attestation with the [GitHub CLI](https://cli.github.com/):
+
+```sh
+gh attestation verify "lazybao_${version}_${platform}.tar.gz" --repo audunru/lazybao
 ```
 
 [Verify a release](SECURITY.md#verify-a-release) shows how to verify the binary and the image too.
