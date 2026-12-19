@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 
@@ -168,6 +169,11 @@ func (b browse) versionDone(msg verActMsg) (browse, tea.Cmd) {
 	b.sec.acting = false
 	if msg.err != nil {
 		b.sec.note = versionOpError(msg.err, msg.op, msg.n)
+		var be *bao.Error
+		if errors.As(msg.err, &be) && be.Kind == bao.Denied {
+			// Denied can be a dead token: the model checks it, as after a Denied save.
+			return b, func() tea.Msg { return recheckMsg{} }
+		}
 		return b, nil
 	}
 	b.sec.note = msg.op.done() + " version " + strconv.Itoa(msg.n)

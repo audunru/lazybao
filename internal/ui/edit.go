@@ -662,8 +662,8 @@ type writeMsg struct {
 	err     error
 }
 
-// recheckMsg asks the model to check the token after a Denied save. A dead token goes to the
-// login screen; with a live token nothing more happens.
+// recheckMsg asks the model to check the token after a Denied save or version action. A dead token
+// goes to the login screen; with a live token nothing more happens.
 type recheckMsg struct{}
 
 // saved gives the view with the result of the save. On success the staged data is the data of

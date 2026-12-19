@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -357,5 +358,34 @@ func TestVersionKeysWithoutRows(t *testing.T) {
 	finish(t, tm, keyQ)
 	if got := c.versionOpCalls(); len(got) != 0 {
 		t.Errorf("version actions = %v; want none", got)
+	}
+}
+
+// TestVersionActionDeniedDeadToken checks that a Denied version action checks the token, and that
+// a dead token goes to the login screen.
+func TestVersionActionDeniedDeadToken(t *testing.T) {
+	var dead atomic.Bool
+	c, tm, f := openSecretWith(t, secrets(map[string]bao.Secret{"app/db": dbSecret}), func(c *fakeClient) tea.Model {
+		// The token has an hour left, so that only the check after the Denied action finds it dead.
+		c.lookup = func(ctx context.Context, token string) (bao.TokenInfo, error) {
+			if dead.Load() {
+				return deniedLookup(ctx, token)
+			}
+			return bao.TokenInfo{DisplayName: "env", TTL: time.Hour}, nil
+		}
+		c.deleteVersion = func(context.Context, string, string, int) error {
+			dead.Store(true)
+			return &bao.Error{Kind: bao.Denied, Op: "delete the version", Status: 403}
+		}
+		return ui.New(c, ui.Options{Mounts: []string{"secret"}})
+	})
+	f.waitFor(t, "password")
+	tm.Send(keyShiftD)
+	f.waitFor(t, askDeleteV1)
+	tm.Send(keyY)
+	f.waitFor(t, "Token:")
+	finish(t, tm, ctrlC)
+	if got := c.versionOpCalls(); !slices.Equal(got, []string{"delete secret/app/db@1"}) {
+		t.Errorf("version actions = %v", got)
 	}
 }

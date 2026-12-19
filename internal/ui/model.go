@@ -45,8 +45,8 @@ func tickIn(d time.Duration) tea.Cmd {
 }
 
 // lookupMsg is the result of LookupSelf. recheck is true for the check when the time of the token
-// is up, and for the check after a Denied save. save is true for the check after a Denied save:
-// the tick runs already, so its result starts no new tick.
+// is up, and for the check after a Denied save or version action. save is true for the check after
+// a Denied save or version action: the tick runs already, so its result starts no new tick.
 type lookupMsg struct {
 	info    bao.TokenInfo
 	err     error
@@ -227,7 +227,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.browse, cmd = m.browse.update(msg)
 		return m.resize(), cmd
 	case recheckMsg:
-		// A Denied save: check the token. A dead token goes to the login screen.
+		// A Denied save or version action: check the token. A dead token goes to the login screen.
 		if m.state != ready {
 			return m, nil
 		}
