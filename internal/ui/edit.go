@@ -703,7 +703,8 @@ func (v secretView) checked(s bao.Secret, err error) secretView {
 			return v
 		}
 		n := newSecretView(v.mount, v.path).loaded(s, err)
-		n.readOnly, n.note = v.readOnly, v.note
+		// A version action that runs, or its question, stays: its result or its answer comes later.
+		n.readOnly, n.note, n.vask, n.acting = v.readOnly, v.note, v.vask, v.acting
 		// A history that the user opened after the new login stays open. Its diff and its new
 		// version compare with the version of this read.
 		if err == nil {
