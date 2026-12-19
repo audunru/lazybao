@@ -329,3 +329,33 @@ func TestDestroyReadOnly(t *testing.T) {
 		t.Error("a destroy question showed with --read-only")
 	}
 }
+
+// TestVersionKeysWithoutRows checks that D, U and X do nothing in a version list without rows:
+// while it loads, and after its read failed.
+func TestVersionKeysWithoutRows(t *testing.T) {
+	hold := make(chan struct{})
+	c, tm, f := openSecretWith(t, secrets(map[string]bao.Secret{"app/db": histCurrent}), func(c *fakeClient) tea.Model {
+		c.versions = func(context.Context, string, string) (bao.History, error) {
+			<-hold
+			return bao.History{}, &bao.Error{Kind: bao.Denied, Op: "read the versions", Status: 403}
+		}
+		return ui.New(c, ui.Options{Mounts: []string{"secret"}})
+	})
+	f.waitFor(t, "version 3")
+	tm.Send(keyV)
+	f.waitFor(t, "version history")
+	for _, k := range []tea.KeyPressMsg{keyShiftD, keyShiftU, keyShiftX} {
+		tm.Send(k)
+	}
+	close(hold)
+	f.waitFor(t, "permission denied: this token cannot read the")
+	for _, k := range []tea.KeyPressMsg{keyShiftD, keyShiftU, keyShiftX} {
+		tm.Send(k)
+	}
+	tm.Send(keyEsc)
+	f.waitFor(t, "password")
+	finish(t, tm, keyQ)
+	if got := c.versionOpCalls(); len(got) != 0 {
+		t.Errorf("version actions = %v; want none", got)
+	}
+}

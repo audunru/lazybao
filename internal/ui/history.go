@@ -167,6 +167,7 @@ func (b browse) historyKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 		b.sec.hist = nil
 		return b, nil
 	case h.pending > 0 || len(h.list.Versions) == 0:
+		return b, nil
 	case key.Matches(msg, keyDown):
 		h.cursor = min(h.cursor+1, len(h.list.Versions)-1)
 	case key.Matches(msg, keyUp):
