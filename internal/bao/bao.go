@@ -45,6 +45,14 @@ type Client interface {
 	// write: data replaces all keys. cas is the version that the caller read (0 for a new path).
 	// A cas that is not the current version gives Kind Conflict. It returns the new version.
 	Write(ctx context.Context, mount, path string, data map[string]any, cas int) (int, error)
+	// DeleteVersion soft-deletes version of the secret (<mount>/delete/<path>): its data can
+	// come back with UndeleteVersion. Each version action names the version: lazybao never uses
+	// DELETE <mount>/data/<path>, which deletes whatever version is the latest when it arrives.
+	DeleteVersion(ctx context.Context, mount, path string, version int) error
+	// UndeleteVersion gives a deleted version its data back (<mount>/undelete/<path>).
+	UndeleteVersion(ctx context.Context, mount, path string, version int) error
+	// DestroyVersion removes the data of version for good (<mount>/destroy/<path>).
+	DestroyVersion(ctx context.Context, mount, path string, version int) error
 }
 
 // Secret is a version of a KV v2 secret.
@@ -369,4 +377,26 @@ func (c *client) Write(ctx context.Context, mount, path string, data map[string]
 		return 0, &Error{Kind: Other, Op: op}
 	}
 	return int(n), nil
+}
+
+func (c *client) DeleteVersion(ctx context.Context, mount, path string, version int) error {
+	return c.versionOp(ctx, "delete the version", "delete", mount, path, version)
+}
+
+func (c *client) UndeleteVersion(ctx context.Context, mount, path string, version int) error {
+	return c.versionOp(ctx, "undelete the version", "undelete", mount, path, version)
+}
+
+func (c *client) DestroyVersion(ctx context.Context, mount, path string, version int) error {
+	return c.versionOp(ctx, "destroy the version", "destroy", mount, path, version)
+}
+
+// versionOp sends {"versions": [version]} to <mount>/<endpoint>/<path>.
+func (c *client) versionOp(ctx context.Context, op, endpoint, mount, path string, version int) error {
+	_, err := c.api.Logical().WriteWithContext(ctx, mount+"/"+endpoint+"/"+path,
+		map[string]any{"versions": []int{version}})
+	if err != nil {
+		return classify(ctx, c.api, op, err)
+	}
+	return nil
 }
