@@ -25,6 +25,9 @@ var (
 	keyJSON      = key.NewBinding(key.WithKeys("J"))
 	keySave      = key.NewBinding(key.WithKeys("s"))
 	keyDelete    = key.NewBinding(key.WithKeys("d"))
+	keyDeleteVer = key.NewBinding(key.WithKeys("D"))
+	keyUndelete  = key.NewBinding(key.WithKeys("U"))
+	keyDestroy   = key.NewBinding(key.WithKeys("X"))
 	keyDiscard   = key.NewBinding(key.WithKeys("esc"))
 	keyHelp      = key.NewBinding(key.WithKeys("?"))
 	keyQuit      = key.NewBinding(key.WithKeys("q", "ctrl+c"))
@@ -82,8 +85,8 @@ var (
 	secretFullHelp = []key.Binding{
 		withHelp(keyDown, "j/k", "move"), withHelp(keyShow, "enter", "show"),
 		withHelp(keyShowAll, "a", "show all"), withHelp(keyCopy, "y", "copy"), withHelp(keyEdit, "e", "edit"),
-		withHelp(keyVersions, "v", "versions"), withHelp(keyBack, "h/←/esc", "back"), withHelp(keyHelp, "?", "less"),
-		withHelp(keyQuit, "q", "quit"),
+		withHelp(keyVersions, "v", "versions"), withHelp(keyDeleteVer, "D", "delete version"),
+		withHelp(keyDestroy, "X", "destroy version"), withHelp(keyBack, "h/←/esc", "back"), withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
 	}
 	// The version history: the list, and the view of one version.
 	// e is "Create new version from" of the web UI.
@@ -93,8 +96,9 @@ var (
 	}
 	versionsFullHelp = []key.Binding{
 		withHelp(keyDown, "j/k", "move"), withHelp(keyShow, "enter", "view"), withHelp(keyDiff, "d", "diff"),
-		withHelp(keyEdit, "e", "new version from it"), withHelp(keyBack, "h/←/esc", "back"),
-		withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
+		withHelp(keyEdit, "e", "new version from it"), withHelp(keyDeleteVer, "D", "delete"),
+		withHelp(keyUndelete, "U", "undelete"), withHelp(keyDestroy, "X", "destroy"),
+		withHelp(keyBack, "h/←/esc", "back"), withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
 	}
 	// a and y are only in the full help: with them, the line is wider than 80 cells.
 	oldVersionShortHelp = []key.Binding{
@@ -104,7 +108,13 @@ var (
 	oldVersionFullHelp = []key.Binding{
 		withHelp(keyDown, "j/k", "move"), withHelp(keyShow, "enter", "show"), withHelp(keyShowAll, "a", "show all"),
 		withHelp(keyCopy, "y", "copy"), withHelp(keyDiff, "d", "diff"), withHelp(keyEdit, "e", "new version from it"),
+		withHelp(keyDeleteVer, "D", "delete"), withHelp(keyDestroy, "X", "destroy"),
 		withHelp(keyBack, "h/←/esc", "back"), withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
+	}
+	// The view of an old version that is deleted or destroyed. Its short help is noKeysShortHelp.
+	oldGoneFullHelp = []key.Binding{
+		withHelp(keyUndelete, "U", "undelete"), withHelp(keyDestroy, "X", "destroy"), withHelp(keyBack, "h/←/esc", "back"),
+		withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
 	}
 	diffShortHelp = []key.Binding{
 		withHelp(keyShow, "enter", "show"), withHelp(keyBack, "h", "back"), withHelp(keyHelp, "?", "more"),
@@ -138,6 +148,11 @@ var (
 	areaEditorHelp = []key.Binding{
 		withHelp(keyStageArea, "ctrl+d", "stage"), withHelp(keyCancel, "esc", "cancel"), withHelp(keyCtrlC, "ctrl+c", "quit"),
 	}
+	// The field of destroy. The keys are typed, so it has one list.
+	destroyHelp = []key.Binding{
+		withHelp(keyEnter, "enter", "destroy"), withHelp(keyCancel, "esc", "cancel"),
+		withHelp(keyEraseAll, "ctrl+u", "erase"), withHelp(keyCtrlC, "ctrl+c", "quit"),
+	}
 	// A question. Every key is an answer, so it has one list.
 	askHelp = []key.Binding{withHelp(keyYes, "y", "yes"), withHelp(keyAny, "any other key:", "no")}
 	// A secret without keys that e can edit.
@@ -159,7 +174,7 @@ var (
 		withHelp(keyVersions, "v", "versions"), withHelp(keyBack, "h", "back"), withHelp(keyQuit, "q", "quit"),
 	}
 	goneFullHelp = []key.Binding{
-		withHelp(keyVersions, "v", "versions"), withHelp(keyBack, "h/←/esc", "back"), withHelp(keyHelp, "?", "less"),
-		withHelp(keyQuit, "q", "quit"),
+		withHelp(keyVersions, "v", "versions"), withHelp(keyUndelete, "U", "undelete version"),
+		withHelp(keyDestroy, "X", "destroy version"), withHelp(keyBack, "h/←/esc", "back"), withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
 	}
 )

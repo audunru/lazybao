@@ -45,8 +45,8 @@ func tickIn(d time.Duration) tea.Cmd {
 }
 
 // lookupMsg is the result of LookupSelf. recheck is true for the check when the time of the token
-// is up, and for the check after a Denied save. save is true for the check after a Denied save:
-// the tick runs already, so its result starts no new tick.
+// is up, and for the check after a Denied save or version action. save is true for the check after
+// a Denied save or version action: the tick runs already, so its result starts no new tick.
 type lookupMsg struct {
 	info    bao.TokenInfo
 	err     error
@@ -219,14 +219,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case quitMsg:
 		m.cancel()
 		return m, tea.Quit
-	case writeMsg:
+	case writeMsg, verActMsg:
 		// The result of a save goes to browse in every state, also on the login screen: it is
-		// keyed by its save number, not by the login.
+		// keyed by its save number, not by the login. The result of a version action too, so
+		// that a success marks the path.
 		var cmd tea.Cmd
 		m.browse, cmd = m.browse.update(msg)
 		return m.resize(), cmd
 	case recheckMsg:
-		// A Denied save: check the token. A dead token goes to the login screen.
+		// A Denied save or version action: check the token. A dead token goes to the login screen.
 		if m.state != ready {
 			return m, nil
 		}
@@ -363,6 +364,13 @@ func (m model) bindings() []key.Binding {
 		return retryHelp
 	case m.state == login:
 		return loginHelp
+	case m.browse.focus == keysFocus && m.browse.sec.vask != nil && m.browse.sec.vask.op == opDestroy:
+		return destroyHelp
+	case m.browse.focus == keysFocus && m.browse.sec.vask != nil:
+		return askHelp
+	case m.browse.focus == keysFocus && m.browse.sec.acting:
+		// While a version action runs, only ctrl+c does something.
+		return connectingHelp
 	case m.browse.focus == keysFocus && m.browse.sec.hist != nil:
 		return m.withoutEdit(m.browse.sec.hist.bindings(all))
 	case m.browse.focus == keysFocus && m.browse.sec.isEmpty() && !m.browse.sec.editing && all:
@@ -371,7 +379,7 @@ func (m model) bindings() []key.Binding {
 		return m.withoutEdit(emptyShortHelp)
 	case m.browse.focus == keysFocus && m.browse.sec.canHistory() && !m.browse.sec.hasKeys():
 		// A deleted or destroyed current version.
-		return pick(all, goneShortHelp, goneFullHelp)
+		return m.withoutEdit(pick(all, goneShortHelp, goneFullHelp))
 	case m.browse.focus == keysFocus && !m.browse.sec.hasKeys() && !m.browse.sec.editing && all:
 		return noKeysFullHelp
 	case m.browse.focus == keysFocus && !m.browse.sec.hasKeys() && !m.browse.sec.editing:
@@ -407,15 +415,17 @@ func (m model) bindings() []key.Binding {
 	return m.withoutEdit(treeShortHelp)
 }
 
-// withoutEdit gives bs with e and n disabled when lazybao runs with --read-only, so that the help
-// does not show them.
+// withoutEdit gives bs with e, n and the version actions disabled when lazybao runs with
+// --read-only, so that the help does not show them.
 func (m model) withoutEdit(bs []key.Binding) []key.Binding {
 	if !m.opts.ReadOnly {
 		return bs
 	}
 	bs = slices.Clone(bs)
 	for i := range bs {
-		if slices.Equal(bs[i].Keys(), keyEdit.Keys()) || slices.Equal(bs[i].Keys(), keyNew.Keys()) {
+		if slices.ContainsFunc([]key.Binding{keyEdit, keyNew, keyDeleteVer, keyUndelete, keyDestroy}, func(w key.Binding) bool {
+			return slices.Equal(bs[i].Keys(), w.Keys())
+		}) {
 			bs[i].SetEnabled(false)
 		}
 	}

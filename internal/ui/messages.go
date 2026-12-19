@@ -193,3 +193,13 @@ func saveError(err error, version int) string {
 	}
 	return "cannot save: " + kindText(err)
 }
+
+// versionOpError returns the text that the help line shows when op on version n fails. It never
+// shows the text of err.
+func versionOpError(err error, op verOp, n int) string {
+	var be *bao.Error
+	if errors.As(err, &be) && be.Kind == bao.Denied {
+		return fmt.Sprintf("permission denied: this token cannot %s version %d", op.verb(), n)
+	}
+	return fmt.Sprintf("cannot %s version %d: %s", op.verb(), n, kindText(err))
+}

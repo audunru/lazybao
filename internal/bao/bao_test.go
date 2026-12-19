@@ -687,3 +687,63 @@ func TestVersionsBadShape(t *testing.T) {
 		})
 	}
 }
+
+// versionOps are the three version actions, by the endpoint that each uses.
+var versionOps = map[string]func(c *client, version int) error{
+	"delete":   func(c *client, v int) error { return c.DeleteVersion(context.Background(), "secret", "app/db", v) },
+	"undelete": func(c *client, v int) error { return c.UndeleteVersion(context.Background(), "secret", "app/db", v) },
+	"destroy":  func(c *client, v int) error { return c.DestroyVersion(context.Background(), "secret", "app/db", v) },
+}
+
+func TestVersionOpsSendVersionList(t *testing.T) {
+	for endpoint, op := range versionOps {
+		t.Run(endpoint, func(t *testing.T) {
+			var raw []byte
+			var method string
+			c, paths := listClient(t, func(w http.ResponseWriter, r *http.Request) {
+				method = r.Method
+				raw, _ = io.ReadAll(r.Body)
+				w.WriteHeader(http.StatusNoContent)
+			})
+			if err := op(c, 3); err != nil {
+				t.Fatalf("%s: %v", endpoint, err)
+			}
+			if p := *paths; len(p) != 1 || p[0] != "/v1/secret/"+endpoint+"/app/db" {
+				t.Errorf("paths = %v", p)
+			}
+			if method != http.MethodPut && method != http.MethodPost {
+				t.Errorf("method = %s; want PUT or POST", method)
+			}
+			if got := strings.TrimSpace(string(raw)); got != `{"versions":[3]}` {
+				t.Errorf("body = %s; want {\"versions\":[3]}", got)
+			}
+		})
+	}
+}
+
+func TestVersionOpDenied(t *testing.T) {
+	for endpoint, op := range versionOps {
+		t.Run(endpoint, func(t *testing.T) {
+			c, _ := listClient(t, reply(403, "application/json", `{"errors":["permission denied"]}`))
+			err := op(c, 3)
+			wantKind(t, err, Denied, 403)
+			var be *Error
+			if errors.As(err, &be) && be.Op != endpoint+" the version" {
+				t.Errorf("Op = %q; want %q", be.Op, endpoint+" the version")
+			}
+		})
+	}
+}
+
+func TestVersionOpErrorHasNoBody(t *testing.T) {
+	for endpoint, op := range versionOps {
+		t.Run(endpoint, func(t *testing.T) {
+			c, _ := listClient(t, reply(500, "application/json", `{"errors":["`+marker+`"]}`))
+			err := op(c, 3)
+			wantKind(t, err, Other, 500)
+			if strings.Contains(err.Error(), marker) {
+				t.Errorf("error text holds the body: %v", err)
+			}
+		})
+	}
+}

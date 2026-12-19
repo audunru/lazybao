@@ -68,6 +68,10 @@ type secretView struct {
 	// the view of a version from the history; else 0.
 	hist    *history
 	current int
+	// vask is the open question of a version action; nil when none shows. acting is true while a
+	// version action runs.
+	vask   *verAsk
+	acting bool
 }
 
 // newSecretView is the view of mount/path while it loads.
@@ -180,6 +184,9 @@ func (v secretView) scroll(width, height int) secretView {
 
 // view renders the inside of the right panel in width × height.
 func (v secretView) view(width, height int) string {
+	if v.vask != nil {
+		return v.vaskView(width, height)
+	}
 	if v.hist != nil {
 		return v.hist.view(v, width, height)
 	}

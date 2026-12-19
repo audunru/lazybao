@@ -26,6 +26,10 @@ type fakeClient struct {
 	readVersion func(ctx context.Context, mount, path string, version int) (bao.Secret, error)
 	versions    func(ctx context.Context, mount, path string) (bao.History, error)
 	write       func(ctx context.Context, mount, path string, data map[string]any, cas int) (int, error)
+	// deleteVersion, undeleteVersion and destroyVersion are the version actions; nil is success.
+	deleteVersion   func(ctx context.Context, mount, path string, version int) error
+	undeleteVersion func(ctx context.Context, mount, path string, version int) error
+	destroyVersion  func(ctx context.Context, mount, path string, version int) error
 
 	mu      sync.Mutex
 	token   string
@@ -38,6 +42,9 @@ type fakeClient struct {
 	versionReads []string
 	histories    []string
 	writes       []fakeWrite
+	// versionOps is "<op> " + mount + "/" + path + "@" + version of each version action, e.g.
+	// "delete secret/app/db@3".
+	versionOps []string
 }
 
 // fakeWrite is one Write call.
@@ -145,6 +152,37 @@ func (f *fakeClient) writeCalls() []fakeWrite {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]fakeWrite(nil), f.writes...)
+}
+
+func (f *fakeClient) DeleteVersion(ctx context.Context, mount, path string, version int) error {
+	return f.versionOp(ctx, "delete", f.deleteVersion, mount, path, version)
+}
+
+func (f *fakeClient) UndeleteVersion(ctx context.Context, mount, path string, version int) error {
+	return f.versionOp(ctx, "undelete", f.undeleteVersion, mount, path, version)
+}
+
+func (f *fakeClient) DestroyVersion(ctx context.Context, mount, path string, version int) error {
+	return f.versionOp(ctx, "destroy", f.destroyVersion, mount, path, version)
+}
+
+// versionOp records the version action op and calls fn, when it is set.
+func (f *fakeClient) versionOp(ctx context.Context, op string, fn func(context.Context, string, string, int) error,
+	mount, path string, version int,
+) error {
+	f.mu.Lock()
+	f.versionOps = append(f.versionOps, op+" "+mount+"/"+path+"@"+strconv.Itoa(version))
+	f.mu.Unlock()
+	if fn == nil {
+		return nil
+	}
+	return fn(ctx, mount, path, version)
+}
+
+func (f *fakeClient) versionOpCalls() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.versionOps...)
 }
 
 func (f *fakeClient) mountCalls() int {

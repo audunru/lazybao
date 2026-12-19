@@ -662,8 +662,8 @@ type writeMsg struct {
 	err     error
 }
 
-// recheckMsg asks the model to check the token after a Denied save. A dead token goes to the
-// login screen; with a live token nothing more happens.
+// recheckMsg asks the model to check the token after a Denied save or version action. A dead token
+// goes to the login screen; with a live token nothing more happens.
 type recheckMsg struct{}
 
 // saved gives the view with the result of the save. On success the staged data is the data of
@@ -703,7 +703,8 @@ func (v secretView) checked(s bao.Secret, err error) secretView {
 			return v
 		}
 		n := newSecretView(v.mount, v.path).loaded(s, err)
-		n.readOnly, n.note = v.readOnly, v.note
+		// A version action that runs, or its question, stays: its result or its answer comes later.
+		n.readOnly, n.note, n.vask, n.acting = v.readOnly, v.note, v.vask, v.acting
 		// A history that the user opened after the new login stays open. Its diff and its new
 		// version compare with the version of this read.
 		if err == nil {

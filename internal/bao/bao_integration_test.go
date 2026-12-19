@@ -382,3 +382,59 @@ func TestReadVersionDeleted(t *testing.T) {
 		t.Errorf("version 1: Version %d, Deleted %v, has data %v", s.Version, s.Deleted, s.Data != nil)
 	}
 }
+
+// readV1 reads version 1 of path with the root token.
+func readV1(t *testing.T, c bao.Client, path string) bao.Secret {
+	t.Helper()
+	s, err := c.ReadVersion(context.Background(), "secret", path, 1)
+	integration.LogErr(t, err)
+	if err != nil {
+		t.Fatal("ReadVersion failed")
+	}
+	return s
+}
+
+func TestVersionOpsRoot(t *testing.T) {
+	path := integration.EditPath(t)
+	integration.Put(t, path, map[string]any{"k": seed.EditValues()[0]})
+	integration.Put(t, path, map[string]any{"k": seed.EditValues()[1]})
+	c := connect(t, seed.RootToken)
+	ctx := context.Background()
+	err := c.DeleteVersion(ctx, "secret", path, 1)
+	integration.LogErr(t, err)
+	if s := readV1(t, c, path); err != nil || !s.Deleted || s.Data != nil {
+		t.Fatalf("after DeleteVersion: error %v, Deleted %v", err != nil, s.Deleted)
+	}
+	err = c.UndeleteVersion(ctx, "secret", path, 1)
+	integration.LogErr(t, err)
+	if s := readV1(t, c, path); err != nil || s.Deleted || s.Data["k"] != seed.EditValues()[0] {
+		t.Fatalf("after UndeleteVersion: error %v, Deleted %v, has the data %v", err != nil, s.Deleted,
+			s.Data["k"] == seed.EditValues()[0])
+	}
+	err = c.DestroyVersion(ctx, "secret", path, 1)
+	integration.LogErr(t, err)
+	if s := readV1(t, c, path); err != nil || !s.Destroyed || s.Data != nil {
+		t.Fatalf("after DestroyVersion: error %v, Destroyed %v", err != nil, s.Destroyed)
+	}
+}
+
+func TestVersionOpsNarrowDenied(t *testing.T) {
+	path := integration.EditPath(t)
+	integration.Put(t, path, map[string]any{"k": seed.EditValues()[0]})
+	c := connect(t, seed.NarrowToken)
+	ctx := context.Background()
+	for name, op := range map[string]func() error{
+		"delete":   func() error { return c.DeleteVersion(ctx, "secret", path, 1) },
+		"undelete": func() error { return c.UndeleteVersion(ctx, "secret", path, 1) },
+		"destroy":  func() error { return c.DestroyVersion(ctx, "secret", path, 1) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := op()
+			integration.LogErr(t, err)
+			wantKind(t, err, bao.Denied)
+		})
+	}
+	if s := readV1(t, connect(t, seed.RootToken), path); s.Deleted || s.Destroyed {
+		t.Error("a denied action changed version 1")
+	}
+}

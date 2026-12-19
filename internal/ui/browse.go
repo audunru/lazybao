@@ -113,10 +113,11 @@ func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int, clk clo
 }
 
 // inputActive reports whether an input has focus, so that q and ? are typed or are answers: the
-// filter, the go-to input, the editor of a value or a question. While a save runs, q and ? do
-// nothing too.
+// filter, the go-to input, the editor of a value or a question. While a save or a version action
+// runs, q and ? do nothing too.
 func (b browse) inputActive() bool {
-	return b.treeInput() || b.focus == keysFocus && (b.sec.editorOpen() || b.sec.ask != askNone || b.sec.saving)
+	return b.treeInput() || b.focus == keysFocus && (b.sec.editorOpen() || b.sec.ask != askNone || b.sec.saving ||
+		b.sec.vask != nil || b.sec.acting)
 }
 
 // asksQuit reports whether quit must go to the secret view: to ask the quit question when there
@@ -234,6 +235,8 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 			cmds = append(cmds, b.checkRead())
 		}
 		return b, tea.Batch(cmds...)
+	case verActMsg:
+		return b.versionDone(msg)
 	case versionsMsg:
 		return b.versions(msg), nil
 	case versionMsg:
@@ -257,7 +260,7 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 		// The focus and the cursor stay.
 		b.sec = b.sec.hideAll().scroll(b.secretSize())
 	case tea.PasteMsg:
-		if b.focus == keysFocus && b.sec.ask != askNone {
+		if b.focus == keysFocus && (b.sec.ask != askNone || b.sec.vask != nil) {
 			return b, nil
 		}
 		if b.focus == keysFocus && b.sec.editorOpen() {
@@ -439,8 +442,10 @@ func (b browse) relogin(gen int) (browse, tea.Cmd) {
 	if b.sec.saveErr == deniedSaveText {
 		b.sec.saveErr = ""
 	}
-	// The history closes: a read of it that runs has the old login.
-	b.sec.waiting, b.sec.ask, b.sec.hist = false, askNone, nil
+	// The history closes: a read of it that runs has the old login. So does the question of a
+	// version action. The result of a version action that runs changes no view (it has the old
+	// gen), so the view does not wait for it.
+	b.sec.waiting, b.sec.ask, b.sec.hist, b.sec.vask, b.sec.acting = false, askNone, nil, nil, false
 	b.sec = b.sec.hideAll()
 	if b.sec.saving {
 		b.checkAfterSave = true
@@ -474,10 +479,13 @@ func (b browse) checkRead() tea.Cmd {
 // quit question. While a value is shown, each key moves the end of the idle time. One timer waits
 // at a time, so that keys do not start a timer each.
 func (b browse) secretKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
+	if b.sec.vask != nil {
+		return b.versionAnswer(msg)
+	}
 	if b.sec.ask != askNone {
 		return b.answer(msg)
 	}
-	if b.sec.saving && !key.Matches(msg, keyCtrlC) {
+	if (b.sec.saving || b.sec.acting) && !key.Matches(msg, keyCtrlC) {
 		return b, nil
 	}
 	if b.sec.hist != nil {
@@ -489,6 +497,10 @@ func (b browse) secretKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	if key.Matches(msg, keyVersions) && b.sec.canHistory() {
 		b.sec.note = ""
 		return b.openHistory()
+	}
+	if op, ok := opOf(msg); ok && b.sec.canHistory() {
+		b.sec.note = ""
+		return b.askVersion(op, b.sec.s)
 	}
 	switch {
 	// q in the editor is typed. ctrl+c comes here only when there are changes.

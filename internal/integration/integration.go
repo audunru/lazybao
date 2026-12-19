@@ -345,3 +345,29 @@ func versionOp(t *testing.T, op, path string, version int) {
 		t.Fatalf("%s version %d of %s: %v", op, version, path, err)
 	}
 }
+
+// VersionState gives whether version of path is deleted and whether it is destroyed, from the
+// metadata, with the root token. It stops the test on an error. The message names the path and
+// the status only.
+func VersionState(t *testing.T, path string, version int) (deleted, destroyed bool) {
+	t.Helper()
+	Setup(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var md struct {
+		Data struct {
+			Versions map[string]struct {
+				DeletionTime string `json:"deletion_time"`
+				Destroyed    bool   `json:"destroyed"`
+			} `json:"versions"`
+		} `json:"data"`
+	}
+	if _, err := newClient(seed.RootToken).do(ctx, http.MethodGet, seed.Mount+"/metadata/"+path, nil, &md); err != nil {
+		t.Fatalf("VersionState %s: %v", path, err)
+	}
+	v, ok := md.Data.Versions[strconv.Itoa(version)]
+	if !ok {
+		t.Fatalf("VersionState %s: no version %d", path, version)
+	}
+	return v.DeletionTime != "", v.Destroyed
+}
