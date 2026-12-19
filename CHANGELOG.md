@@ -1,3 +1,9 @@
+## [0.2.0](https://github.com/audunru/lazybao/compare/v0.1.4...v0.2.0) (2026-12-19)
+
+### Features
+
+* delete, undelete and destroy versions ([#60](https://github.com/audunru/lazybao/issues/60)) ([a20f858](https://github.com/audunru/lazybao/commit/a20f858d12c250f3e458959566d3e752d2558416))
+
 ## [0.1.4](https://github.com/audunru/lazybao/compare/v0.1.3...v0.1.4) (2026-12-13)
 
 ## [0.1.3](https://github.com/audunru/lazybao/compare/v0.1.2...v0.1.3) (2026-12-13)
