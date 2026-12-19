@@ -121,6 +121,7 @@ show them.
 | `a` | show all values; when all are shown, hide all |
 | `y` | copy the value at the cursor to the clipboard (OSC 52, see below) |
 | `v` | open the version history (see "Versions") |
+| `D`, `U`, `X` | delete, undelete or destroy the current version (see "Delete, undelete and destroy a version") |
 | `h`, `←`, `esc` | back to the tree. The values are hidden and dropped |
 | `?` | show or hide all keys |
 | `q`, `ctrl+c` | quit |
@@ -216,10 +217,13 @@ The list shows the versions newest first, with the created time and the state: `
 | `enter` | view the version. The values are hidden; the keys are the same as in View |
 | `d` | diff the version against the version that you read |
 | `e` | make a new version from the version ("Create new version from" in the web UI) |
+| `D` | delete the version. You can undelete it later |
+| `U` | undelete a deleted version |
+| `X` | destroy the version. This cannot be undone |
 | `h`, `←`, `esc` | back: from a view or a diff to the list, from the list to the secret |
 | `?` | show or hide all keys |
 
-`d` and `e` also work in the view of a version.
+`d`, `e`, `D`, `U` and `X` also work in the view of a version.
 
 The diff lists only the keys that changed, from the older to the newer version: `+` for a key that
 only the newer version has, `-` for a key that only the older version has, `~` for a changed value. The values are hidden.
@@ -231,11 +235,35 @@ a version newer than the one that you read, `e` shows a note: open the secret ag
 one new version, with the version that you read as `cas`. So OpenBao refuses the write when
 somebody wrote a newer version. `--read-only` blocks `e`.
 
+### Delete, undelete and destroy a version
+
+`D`, `U` and `X` act on one version: the current version in the secret view, the version at the
+cursor in the list, or the version that you view. They do what "Delete this version", "Undelete"
+and "Destroy this version" do in the OpenBao web UI.
+
+- `D` asks "Delete version N? It can be undeleted later. y/N". `y` deletes it: the data stays on the
+  server, but nobody can read it until it is undeleted.
+- `U` asks "Undelete version N? y/N". The web UI does not ask here. lazybao asks before every write.
+- `X` asks you to type the version number. `enter` destroys the version only when the text is that
+  number, and any other text destroys nothing. `esc` cancels. The data of a destroyed version is
+  gone for good.
+
+Every other key answers no. After the action, lazybao reads the secret and the version list again.
+The path gets the `*` marker and is in the session summary. `--read-only` blocks the three keys.
+
+Each action names the version: lazybao sends `{"versions": [N]}` to
+`<mount>/delete/<path>`, `<mount>/undelete/<path>` or `<mount>/destroy/<path>`. The token needs
+`update` on that path. The web UI falls back to "Delete latest version"
+(`DELETE <mount>/data/<path>`) when the token cannot use `<mount>/delete/<path>`. lazybao does not.
+That request deletes the version that is the latest when it arrives, and that can be a version that
+somebody wrote after you read the secret.
+
 ## Session summary and hints
 
-The tree shows `*` before each secret that lazybao wrote in this session. When you quit, lazybao
-prints the paths that it wrote, after the terminal UI closes. It prints no values. When it wrote
-nothing, it prints nothing. A save that failed is not in the list.
+The tree shows `*` before each secret that lazybao wrote in this session: a save, or a delete,
+undelete or destroy of a version. When you quit, lazybao prints the paths that it wrote, after the
+terminal UI closes. It prints no values. When it wrote nothing, it prints nothing. A save or an
+action that failed is not in the list.
 
 ```text
 lazybao wrote these paths in this session:

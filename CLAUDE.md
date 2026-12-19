@@ -14,9 +14,10 @@ check.
 - No secret value and no token in output, error messages, files, temporary files, logs or panic
   output. Panic values are dropped (`internal/ui/safe.go`). Errors never wrap a request body.
 - These rules apply to all write code.
-- Every write is a full write with `cas` set to the version that the user read (`cas=0` for a new
-  path). Every write needs an explicit confirmation, default No. Never use PATCH. Never merge
-  changes automatically.
+- Every data write is a full write with `cas` set to the version that the user read (`cas=0` for a
+  new path). A version action (delete, undelete, destroy) names the version that the user saw;
+  never `DELETE <mount>/data/<path>`. Every write needs an explicit confirmation, default No.
+  Destroy needs the typed version number. Never use PATCH. Never merge changes automatically.
 - `--read-only` blocks all writes.
 - A release must be verifiable as built from this repo.
 
