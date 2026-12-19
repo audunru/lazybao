@@ -364,6 +364,8 @@ func (m model) bindings() []key.Binding {
 		return retryHelp
 	case m.state == login:
 		return loginHelp
+	case m.browse.focus == keysFocus && m.browse.sec.vask != nil && m.browse.sec.vask.op == opDestroy:
+		return destroyHelp
 	case m.browse.focus == keysFocus && m.browse.sec.vask != nil:
 		return askHelp
 	case m.browse.focus == keysFocus && m.browse.sec.acting:
@@ -421,7 +423,7 @@ func (m model) withoutEdit(bs []key.Binding) []key.Binding {
 	}
 	bs = slices.Clone(bs)
 	for i := range bs {
-		if slices.ContainsFunc([]key.Binding{keyEdit, keyNew, keyDeleteVer, keyUndelete}, func(w key.Binding) bool {
+		if slices.ContainsFunc([]key.Binding{keyEdit, keyNew, keyDeleteVer, keyUndelete, keyDestroy}, func(w key.Binding) bool {
 			return slices.Equal(bs[i].Keys(), w.Keys())
 		}) {
 			bs[i].SetEnabled(false)

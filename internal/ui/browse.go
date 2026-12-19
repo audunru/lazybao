@@ -500,7 +500,7 @@ func (b browse) secretKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	}
 	if op, ok := opOf(msg); ok && b.sec.canHistory() {
 		b.sec.note = ""
-		return b.askVersion(op, b.sec.s), nil
+		return b.askVersion(op, b.sec.s)
 	}
 	switch {
 	// q in the editor is typed. ctrl+c comes here only when there are changes.

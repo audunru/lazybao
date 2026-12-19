@@ -180,7 +180,7 @@ func (b browse) historyKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	}
 	if op, ok := opOf(msg); ok {
 		r := h.list.Versions[h.cursor]
-		return b.askVersion(op, bao.Secret{Version: r.Number, Deleted: r.Deleted, Destroyed: r.Destroyed}), nil
+		return b.askVersion(op, bao.Secret{Version: r.Number, Deleted: r.Deleted, Destroyed: r.Destroyed})
 	}
 	return b, nil
 }
@@ -221,7 +221,7 @@ func (b browse) versionKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 		return b.apply(actEdit, h.ver.s), nil
 	}
 	if op, ok := opOf(msg); ok {
-		return b.askVersion(op, h.ver.s), nil
+		return b.askVersion(op, h.ver.s)
 	}
 	ver, cmd := h.ver.key(msg)
 	// The note of a copy shows in the help line, which shows the note of the secret.

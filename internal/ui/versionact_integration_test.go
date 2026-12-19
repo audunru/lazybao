@@ -76,3 +76,19 @@ func TestVersionActionsDeniedNarrow(t *testing.T) {
 	finish(t, tm, keyQ)
 	wantState(t, path, 3, false, false)
 }
+
+func TestDestroyVersionReal(t *testing.T) {
+	path := threeVersions(t)
+	tm, f := openRealHistory(t, seed.RootToken, path, 3)
+	down(tm, 2)
+	f.waitFor(t, "> version 1")
+	tm.Send(keyShiftX)
+	f.waitFor(t, "Type 1 and press enter to destroy it.")
+	typeText(tm, "1")
+	tm.Send(enter)
+	f.waitFor(t, "destroyed version 1")
+	f.waitFor(t, "> version 1  destroyed")
+	wantState(t, path, 1, false, true)
+	finish(t, tm, keyQ)
+	noEditValue(t, f)
+}

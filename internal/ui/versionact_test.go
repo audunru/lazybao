@@ -223,3 +223,109 @@ func TestVersionActionInSummary(t *testing.T) {
 		t.Errorf("Summary = %q; want secret/app/db", s)
 	}
 }
+
+var keyShiftX = tea.KeyPressMsg{Code: 'X', Text: "X"}
+
+const (
+	askDestroyV1 = "Destroy version 1?"
+	typeV1       = "Type 1 and press enter to destroy it."
+)
+
+func TestDestroyNeedsVersionNumber(t *testing.T) {
+	c, tm, f := openActed(t, ui.Options{})
+	tm.Send(keyShiftX)
+	f.waitFor(t, askDestroyV1)
+	f.waitFor(t, "It is permanently destroyed")
+	f.waitFor(t, typeV1)
+	f.waitFor(t, "enter destroy")
+	typeText(tm, "1")
+	tm.Send(enter)
+	f.waitFor(t, "destroyed version 1")
+	if got := c.versionOpCalls(); !slices.Equal(got, []string{"destroy secret/app/db@1"}) {
+		t.Errorf("version actions = %v", got)
+	}
+	finish(t, tm, keyQ)
+	noValue(t, f)
+}
+
+func TestDestroyWrongTextDestroysNothing(t *testing.T) {
+	c, tm, f := openActed(t, ui.Options{})
+	for _, text := range []string{"y", "12", ""} {
+		tm.Send(keyShiftX)
+		f.waitFor(t, typeV1)
+		typeText(tm, text)
+		tm.Send(enter)
+		f.waitUntil(t, "with the note in the help line", func(frame string) bool {
+			return lastLine(frame) == "nothing destroyed"
+		})
+		f.waitFor(t, "password")
+	}
+	finish(t, tm, keyQ)
+	if got := c.versionOpCalls(); len(got) != 0 {
+		t.Errorf("version actions = %v; want none", got)
+	}
+}
+
+func TestDestroyEscCancels(t *testing.T) {
+	c, tm, f := openActed(t, ui.Options{})
+	tm.Send(keyShiftX)
+	f.waitFor(t, typeV1)
+	typeText(tm, "1")
+	tm.Send(keyEsc)
+	f.waitGone(t, typeV1)
+	f.waitFor(t, "password")
+	finish(t, tm, keyQ)
+	if got := c.versionOpCalls(); len(got) != 0 {
+		t.Errorf("version actions = %v; want none", got)
+	}
+}
+
+func TestDestroyTypesQ(t *testing.T) {
+	_, tm, f := openActed(t, ui.Options{})
+	tm.Send(keyShiftX)
+	f.waitFor(t, typeV1)
+	typeText(tm, "q?")
+	f.waitForPlain(t, "> q?")
+	tm.Send(keyEsc)
+	f.waitFor(t, "password")
+	finish(t, tm, keyQ)
+}
+
+func TestDestroyFromHistory(t *testing.T) {
+	c, tm, f := openHistory(t, histCurrent, ui.Options{})
+	tm.Send(keyJ)
+	f.waitFor(t, "> version 2")
+	tm.Send(keyShiftX)
+	f.waitFor(t, "Type 2 and press enter to destroy it.")
+	typeText(tm, "2")
+	tm.Send(enter)
+	f.waitFor(t, "destroyed version 2")
+	waitHistories(t, c, 2)
+	finish(t, tm, keyQ)
+	if got := c.versionOpCalls(); !slices.Equal(got, []string{"destroy secret/app/db@2"}) {
+		t.Errorf("version actions = %v", got)
+	}
+
+	destroyed := bao.Secret{Version: 3, Destroyed: true}
+	c2, tm2, f2 := openSecret(t, secrets(map[string]bao.Secret{"app/db": destroyed}))
+	f2.waitFor(t, "version 3 is destroyed")
+	tm2.Send(keyShiftX)
+	f2.waitFor(t, "version 3 is already destroyed")
+	finish(t, tm2, keyQ)
+	if got := c2.versionOpCalls(); len(got) != 0 {
+		t.Errorf("version actions = %v; want none", got)
+	}
+}
+
+func TestDestroyReadOnly(t *testing.T) {
+	c, tm, f := openActed(t, ui.Options{ReadOnly: true})
+	tm.Send(keyShiftX)
+	f.waitFor(t, "read-only")
+	finish(t, tm, keyQ)
+	if got := c.versionOpCalls(); len(got) != 0 {
+		t.Errorf("version actions = %v; want none", got)
+	}
+	if f.anyContains("Destroy version") {
+		t.Error("a destroy question showed with --read-only")
+	}
+}

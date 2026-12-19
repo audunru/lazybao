@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/audunru/lazybao/internal/bao"
@@ -56,14 +57,18 @@ func opOf(msg tea.KeyPressMsg) (verOp, bool) {
 		return opDelete, true
 	case key.Matches(msg, keyUndelete):
 		return opUndelete, true
+	case key.Matches(msg, keyDestroy):
+		return opDestroy, true
 	}
 	return 0, false
 }
 
-// verAsk is the open question of a version action on version n.
+// verAsk is the open question of a version action on version n. Destroy has a field, in which
+// the user types n: destroy cannot be undone, so it needs more than one key (#15).
 type verAsk struct {
-	op verOp
-	n  int
+	op    verOp
+	n     int
+	input textinput.Model
 }
 
 // verActMsg is the result of a version action. gen is the login and seq the read of the secret: a
@@ -77,11 +82,22 @@ type verActMsg struct {
 }
 
 // askVersion opens the question of op on version s, or gives a note when op cannot run on it.
-func (b browse) askVersion(op verOp, s bao.Secret) browse {
+func (b browse) askVersion(op verOp, s bao.Secret) (browse, tea.Cmd) {
 	n := "version " + strconv.Itoa(s.Version)
 	switch {
 	case b.readOnly:
 		b.sec.note = readOnlyNote
+	case op == opDestroy && s.Destroyed:
+		b.sec.note = n + " is already destroyed"
+	case op == opDestroy:
+		in := textinput.New()
+		in.Prompt = "> "
+		in.CharLimit = 12
+		// As in the other fields: no ctrl+v, which reads the clipboard with an external program.
+		in.KeyMap.Paste.SetEnabled(false)
+		cmd := in.Focus()
+		b.sec.vask = &verAsk{op: op, n: s.Version, input: in}
+		return b, cmd
 	case s.Destroyed:
 		b.sec.note = n + " is destroyed"
 	case op == opDelete && s.Deleted:
@@ -91,13 +107,31 @@ func (b browse) askVersion(op verOp, s bao.Secret) browse {
 	default:
 		b.sec.vask = &verAsk{op: op, n: s.Version}
 	}
-	return b
+	return b, nil
 }
 
 // versionAnswer handles the answer msg to the open question of a version action. y is yes; every
-// other key is no.
+// other key is no. In the field of destroy, enter destroys only when the text is the version
+// number, and esc cancels; the other keys are typed.
 func (b browse) versionAnswer(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	a := *b.sec.vask
+	if a.op == opDestroy {
+		switch {
+		case key.Matches(msg, keyEnter) && a.input.Value() == strconv.Itoa(a.n):
+			b.sec.vask = nil
+			return b.runVersionOp(a.op, a.n)
+		case key.Matches(msg, keyEnter):
+			b.sec.vask, b.sec.note = nil, "nothing destroyed"
+			return b, nil
+		case key.Matches(msg, keyCancel):
+			b.sec.vask = nil
+			return b, nil
+		}
+		var cmd tea.Cmd
+		a.input, cmd = a.input.Update(msg)
+		b.sec.vask = &a
+		return b, cmd
+	}
 	b.sec.vask = nil
 	if key.Matches(msg, keyYes) {
 		return b.runVersionOp(a.op, a.n)
@@ -179,6 +213,12 @@ func (v secretView) vaskView(width, height int) string {
 		out = append(out, wrap("Delete version "+n+"? It can be undeleted later. y/N", width)...)
 	case opUndelete:
 		out = append(out, wrap("Undelete version "+n+"? y/N", width)...)
+	case opDestroy:
+		out = append(out, wrap("Destroy version "+n+"?", width)...)
+		out = append(out, wrap("It is permanently destroyed and cannot be read or recovered later.", width)...)
+		out = append(out, "")
+		out = append(out, wrap("Type "+n+" and press enter to destroy it.", width)...)
+		out = append(out, v.vask.input.View())
 	}
 	return strings.Join(out[:min(height, len(out))], "\n")
 }
