@@ -151,3 +151,22 @@ func TestSaveError(t *testing.T) {
 		}
 	}
 }
+
+func TestVersionOpError(t *testing.T) {
+	cases := []struct {
+		err  error
+		op   verOp
+		want string
+	}{
+		{&bao.Error{Kind: bao.Denied, Status: 403}, opDelete, "permission denied: this token cannot delete version 3"},
+		{&bao.Error{Kind: bao.Denied, Status: 403}, opUndelete, "permission denied: this token cannot undelete version 3"},
+		{&bao.Error{Kind: bao.Unreachable}, opDelete, "cannot delete version 3: OpenBao is not reachable"},
+		{&bao.Error{Kind: bao.Other, Status: 500}, opUndelete, "cannot undelete version 3: the request failed (status 500)"},
+		{errors.New("BODY"), opDelete, "cannot delete version 3: the request failed"},
+	}
+	for _, c := range cases {
+		if got := versionOpError(c.err, c.op, 3); got != c.want {
+			t.Errorf("versionOpError(%v, %v) = %q; want %q", c.err, c.op, got, c.want)
+		}
+	}
+}

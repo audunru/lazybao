@@ -1,0 +1,225 @@
+package ui_test
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/exp/teatest/v2"
+
+	"github.com/audunru/lazybao/internal/bao"
+	"github.com/audunru/lazybao/internal/ui"
+)
+
+var (
+	keyShiftD = tea.KeyPressMsg{Code: 'D', Text: "D"}
+	keyShiftU = tea.KeyPressMsg{Code: 'U', Text: "U"}
+)
+
+const askDeleteV1 = "Delete version 1? It can be undeleted later."
+
+// openActed opens db at version 1. After the first version action, a read gives version 1 as
+// deleted.
+func openActed(t *testing.T, opts ui.Options) (*fakeClient, *teatest.TestModel, *frames) {
+	t.Helper()
+	opts.Mounts = []string{"secret"}
+	c, tm, f := openSecretWith(t, nil, func(c *fakeClient) tea.Model {
+		c.read = func(context.Context, string, string) (bao.Secret, error) {
+			if len(c.versionOpCalls()) > 0 {
+				return bao.Secret{Version: 1, Deleted: true}, nil
+			}
+			return dbSecret, nil
+		}
+		return ui.New(c, opts)
+	})
+	f.waitFor(t, "password")
+	return c, tm, f
+}
+
+func TestDeleteCurrentVersion(t *testing.T) {
+	c, tm, f := openActed(t, ui.Options{})
+	tm.Send(keyShiftD)
+	f.waitFor(t, askDeleteV1)
+	f.waitFor(t, "y yes")
+	tm.Send(keyY)
+	f.waitFor(t, "version 1 is deleted")
+	f.waitUntil(t, "with the note in the help line", func(frame string) bool {
+		return lastLine(frame) == "deleted version 1"
+	})
+	f.waitFor(t, "* db")
+	if got := c.versionOpCalls(); !slices.Equal(got, []string{"delete secret/app/db@1"}) {
+		t.Errorf("version actions = %v", got)
+	}
+	if got := c.readCalls(); len(got) != 2 {
+		t.Errorf("reads = %v; want 2: the open and the read after the delete", got)
+	}
+	finish(t, tm, keyQ)
+	noValue(t, f)
+}
+
+func TestDeleteVersionNoIsDefault(t *testing.T) {
+	c, tm, f := openActed(t, ui.Options{})
+	for _, answer := range []tea.KeyPressMsg{keyN, enter, keyQ} {
+		tm.Send(keyShiftD)
+		f.waitFor(t, askDeleteV1)
+		tm.Send(answer)
+		f.waitGone(t, askDeleteV1)
+		f.waitFor(t, "password")
+	}
+	finish(t, tm, keyQ)
+	if got := c.versionOpCalls(); len(got) != 0 {
+		t.Errorf("version actions = %v; want none", got)
+	}
+}
+
+func TestDeleteVersionFromHistoryRow(t *testing.T) {
+	c, tm, f := openHistory(t, histCurrent, ui.Options{})
+	down(tm, 2)
+	f.waitFor(t, "> version 1")
+	tm.Send(keyShiftD)
+	f.waitFor(t, askDeleteV1)
+	tm.Send(keyY)
+	f.waitFor(t, "deleted version 1")
+	waitHistories(t, c, 2)
+	f.waitFor(t, "> version 1")
+	if got := c.versionOpCalls(); !slices.Equal(got, []string{"delete secret/app/db@1"}) {
+		t.Errorf("version actions = %v", got)
+	}
+	finish(t, tm, keyQ)
+	noValue(t, f)
+}
+
+// waitHistories waits until Versions has n calls.
+func waitHistories(t *testing.T, c *fakeClient, n int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && len(c.historyCalls()) < n {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := c.historyCalls(); len(got) < n {
+		t.Fatalf("Versions calls = %v; want %d", got, n)
+	}
+}
+
+func TestUndeleteVersionInVersionView(t *testing.T) {
+	c, tm, f := openHistory(t, histCurrent, ui.Options{})
+	c.readVersion = func(_ context.Context, _, _ string, n int) (bao.Secret, error) {
+		return bao.Secret{Version: n, Data: map[string]any{"password": "VAL-PASS-V2"}}, nil //nolint:gosec // G101: test data, not a credential.
+	}
+	tm.Send(keyJ)
+	f.waitFor(t, "> version 2")
+	tm.Send(enter)
+	f.waitFor(t, "version 2 is deleted")
+	tm.Send(keyShiftU)
+	f.waitFor(t, "Undelete version 2? y/N")
+	tm.Send(keyY)
+	f.waitFor(t, "undeleted version 2")
+	f.waitFor(t, "the current version is 3")
+	f.waitFor(t, masked)
+	if got := c.versionOpCalls(); !slices.Equal(got, []string{"undelete secret/app/db@2"}) {
+		t.Errorf("version actions = %v", got)
+	}
+	if got := c.versionReadCalls(); !slices.Equal(got, []string{"secret/app/db@2"}) {
+		t.Errorf("ReadVersion calls = %v; want the read after the undelete only", got)
+	}
+	finish(t, tm, keyQ)
+	noValue(t, f)
+}
+
+func TestVersionActionRefused(t *testing.T) {
+	c, tm, f := openHistory(t, histCurrent, ui.Options{})
+	tm.Send(keyShiftU)
+	f.waitFor(t, "version 3 is not deleted")
+	tm.Send(keyJ)
+	f.waitFor(t, "> version 2")
+	tm.Send(keyShiftD)
+	f.waitFor(t, "version 2 is already deleted")
+	finish(t, tm, keyQ)
+
+	destroyed := bao.Secret{Version: 3, Destroyed: true}
+	c2, tm2, f2 := openSecret(t, secrets(map[string]bao.Secret{"app/db": destroyed}))
+	f2.waitFor(t, "version 3 is destroyed")
+	tm2.Send(keyShiftD)
+	f2.waitUntil(t, "with the note in the help line", func(frame string) bool {
+		return lastLine(frame) == "version 3 is destroyed"
+	})
+	tm2.Send(keyShiftU)
+	f2.waitFor(t, "version 3 is destroyed")
+	finish(t, tm2, keyQ)
+	if n := len(c.versionOpCalls()) + len(c2.versionOpCalls()); n != 0 {
+		t.Errorf("%d version actions; want none", n)
+	}
+}
+
+func TestVersionActionsReadOnly(t *testing.T) {
+	c, tm, f := openHistory(t, histCurrent, ui.Options{ReadOnly: true})
+	tm.Send(keyShiftD)
+	f.waitFor(t, "read-only")
+	tm.Send(keyH)
+	f.waitGone(t, "version history")
+	tm.Send(keyShiftD)
+	f.waitFor(t, "read-only")
+	finish(t, tm, keyQ)
+	if got := c.versionOpCalls(); len(got) != 0 {
+		t.Errorf("version actions = %v; want none", got)
+	}
+	if f.anyContains("Delete version") {
+		t.Error("a delete question showed with --read-only")
+	}
+}
+
+func TestVersionActionsNotInEditMode(t *testing.T) {
+	c, tm, f := openActed(t, ui.Options{})
+	tm.Send(keyE)
+	f.waitFor(t, "· edit · 0 staged")
+	tm.Send(keyShiftD)
+	tm.Send(keyS)
+	f.waitUntil(t, "with the note in the help line", func(frame string) bool {
+		return lastLine(frame) == "nothing to save"
+	})
+	if f.anyContains("Delete version") {
+		t.Error("D asked to delete the version in edit mode")
+	}
+	tm.Send(keyEsc)
+	f.waitGone(t, "· edit")
+	finish(t, tm, keyQ)
+	if got := c.versionOpCalls(); len(got) != 0 {
+		t.Errorf("version actions = %v; want none", got)
+	}
+}
+
+func TestVersionActionDenied(t *testing.T) {
+	c, tm, f := openSecretWith(t, secrets(map[string]bao.Secret{"app/db": dbSecret}), func(c *fakeClient) tea.Model {
+		c.deleteVersion = func(context.Context, string, string, int) error {
+			return &bao.Error{Kind: bao.Denied, Op: "delete the version", Status: 403}
+		}
+		return ui.New(c, ui.Options{Mounts: []string{"secret"}})
+	})
+	f.waitFor(t, "password")
+	tm.Send(keyShiftD)
+	f.waitFor(t, askDeleteV1)
+	tm.Send(keyY)
+	f.waitFor(t, "permission denied: this token cannot delete version 1")
+	if strings.Contains(f.current(), "* db") {
+		t.Error("the tree marks db after a denied delete")
+	}
+	if got := c.readCalls(); len(got) != 1 {
+		t.Errorf("reads = %v; want only the open", got)
+	}
+	finish(t, tm, keyQ)
+}
+
+func TestVersionActionInSummary(t *testing.T) {
+	_, tm, f := openActed(t, ui.Options{})
+	tm.Send(keyShiftD)
+	f.waitFor(t, askDeleteV1)
+	tm.Send(keyY)
+	f.waitFor(t, "deleted version 1")
+	final := finalInner(t, tm, keyQ)
+	if s := ui.Summary(final, nil); !strings.Contains(s, "secret/app/db") {
+		t.Errorf("Summary = %q; want secret/app/db", s)
+	}
+}

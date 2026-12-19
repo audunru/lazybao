@@ -120,6 +120,8 @@ func (b browse) versions(msg versionsMsg) browse {
 		h.errText = historyError(msg.err)
 	} else {
 		h.list = msg.h
+		// The list of a refresh after a version action keeps the cursor.
+		h.cursor = min(h.cursor, max(len(h.list.Versions)-1, 0))
 	}
 	b.sec.hist = &h
 	b.sec = b.sec.scroll(b.secretSize())
@@ -176,6 +178,10 @@ func (b browse) historyKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	case key.Matches(msg, keyEdit):
 		return b.act(h.list.Versions[h.cursor], actEdit)
 	}
+	if op, ok := opOf(msg); ok {
+		r := h.list.Versions[h.cursor]
+		return b.askVersion(op, bao.Secret{Version: r.Number, Deleted: r.Deleted, Destroyed: r.Destroyed}), nil
+	}
 	return b, nil
 }
 
@@ -213,6 +219,9 @@ func (b browse) versionKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	}
 	if key.Matches(msg, keyEdit) {
 		return b.apply(actEdit, h.ver.s), nil
+	}
+	if op, ok := opOf(msg); ok {
+		return b.askVersion(op, h.ver.s), nil
 	}
 	ver, cmd := h.ver.key(msg)
 	// The note of a copy shows in the help line, which shows the note of the secret.
@@ -516,6 +525,8 @@ func (h history) bindings(all bool) []key.Binding {
 	switch {
 	case h.diff != nil:
 		return pick(all, diffShortHelp, diffFullHelp)
+	case h.ver != nil && (h.ver.s.Deleted || h.ver.s.Destroyed):
+		return pick(all, noKeysShortHelp, oldGoneFullHelp)
 	case h.ver != nil && !h.ver.hasKeys():
 		return pick(all, noKeysShortHelp, noKeysFullHelp)
 	case h.ver != nil:
