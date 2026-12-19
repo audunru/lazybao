@@ -389,3 +389,84 @@ func TestVersionActionDeniedDeadToken(t *testing.T) {
 		t.Errorf("version actions = %v", got)
 	}
 }
+
+// openVersionView opens the view of version 1 in the history. After the first version action,
+// the list gives version 1 as deleted or destroyed, and each read of version 1 waits until hold is
+// closed and then gives after.
+func openVersionView(t *testing.T, hold chan struct{}, after func() (bao.Secret, error)) (*fakeClient, *teatest.TestModel, *frames) {
+	t.Helper()
+	c, tm, f := openSecretWith(t, secrets(map[string]bao.Secret{"app/db": histCurrent}), func(c *fakeClient) tea.Model {
+		c.versions = func(context.Context, string, string) (bao.History, error) {
+			ops := c.versionOpCalls()
+			if len(ops) == 0 {
+				return histList, nil
+			}
+			l := bao.History{Current: 3, Versions: slices.Clone(histList.Versions)}
+			l.Versions[2].Deleted = strings.HasPrefix(ops[0], "delete ")
+			l.Versions[2].Destroyed = strings.HasPrefix(ops[0], "destroy ")
+			return l, nil
+		}
+		c.readVersion = func(_ context.Context, _, _ string, n int) (bao.Secret, error) {
+			if len(c.versionOpCalls()) == 0 {
+				return histReadVersion(context.Background(), "", "", n)
+			}
+			<-hold
+			return after()
+		}
+		return ui.New(c, ui.Options{Mounts: []string{"secret"}})
+	})
+	f.waitFor(t, "version 3")
+	tm.Send(keyV)
+	f.waitFor(t, "> version 3")
+	down(tm, 2)
+	f.waitFor(t, "> version 1")
+	tm.Send(enter)
+	f.waitFor(t, "token")
+	f.waitGone(t, "> version 1")
+	return c, tm, f
+}
+
+// TestBackDuringRefreshStaysInList checks that back while the view of a version is read again
+// after an action stays in the list: the result of the read does not open the view again.
+func TestBackDuringRefreshStaysInList(t *testing.T) {
+	hold := make(chan struct{})
+	c, tm, f := openVersionView(t, hold, func() (bao.Secret, error) { return bao.Secret{Version: 1, Deleted: true}, nil })
+	tm.Send(keyShiftD)
+	f.waitFor(t, askDeleteV1)
+	tm.Send(keyY)
+	f.waitFor(t, "loading version 1…")
+	tm.Send(keyH)
+	f.waitGone(t, "loading version 1…")
+	close(hold)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && len(c.versionReadCalls()) < 2 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if frame := f.current(); !strings.Contains(frame, "> version 1") || !strings.Contains(frame, "deleted") {
+		t.Errorf("the list with version 1 deleted does not show after back; last frame:\n%s", frame)
+	}
+	finish(t, tm, keyQ)
+}
+
+// TestActionClosesStaleVersionView checks that the view of a version closes while it is read
+// again after an action, so that its old values and flags are not used, and that a failed read
+// leaves the list with its error.
+func TestActionClosesStaleVersionView(t *testing.T) {
+	hold := make(chan struct{})
+	_, tm, f := openVersionView(t, hold, func() (bao.Secret, error) {
+		return bao.Secret{}, &bao.Error{Kind: bao.Other, Op: "read the secret", Status: 500}
+	})
+	tm.Send(keyShiftX)
+	f.waitFor(t, "Type 1 and press enter to destroy it.")
+	typeText(tm, "1")
+	tm.Send(enter)
+	f.waitFor(t, "loading version 1…")
+	f.waitFor(t, "> version 1")
+	close(hold)
+	f.waitFor(t, "cannot read version 1")
+	tm.Send(keyShiftX)
+	f.waitFor(t, "version 1 is already destroyed")
+	finish(t, tm, keyQ)
+	noValue(t, f)
+}

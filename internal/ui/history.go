@@ -159,8 +159,9 @@ func (b browse) historyKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 	}
 	switch {
 	case key.Matches(msg, keyBack) && h.pending > 0:
-		// The result of the read that runs is dropped.
-		b.hseq++
+		// The result of the read that runs is dropped: version drops a result while no read is
+		// pending, and each new read counts hseq up. hseq stays, so that the list of a refresh
+		// still comes.
 		h.pending = 0
 	case key.Matches(msg, keyBack):
 		b.hseq++

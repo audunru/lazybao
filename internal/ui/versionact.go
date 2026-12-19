@@ -187,7 +187,8 @@ func (b browse) versionDone(msg verActMsg) (browse, tea.Cmd) {
 }
 
 // refreshHistory reads the version list of the open history again, and the open version. The
-// cursor stays.
+// cursor stays. The view of the open version closes until its read comes back, as when a row opens
+// it: its values and flags are from before the action.
 func (b browse) refreshHistory() (browse, tea.Cmd) {
 	b.hseq++
 	h := *b.sec.hist
@@ -198,7 +199,7 @@ func (b browse) refreshHistory() (browse, tea.Cmd) {
 	}}
 	if h.ver != nil {
 		n := h.ver.s.Version
-		h.pending, h.then = n, actView
+		h.pending, h.then, h.ver = n, actView, nil
 		cmds = append(cmds, func() tea.Msg {
 			s, err := c.ReadVersion(ctx, mount, path, n)
 			return versionMsg{gen: gen, seq: seq, hseq: hseq, s: s, err: err, then: actView}
