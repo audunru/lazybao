@@ -15,6 +15,7 @@ var (
 	keyEsc       = key.NewBinding(key.WithKeys("esc"))
 	keyFilter    = key.NewBinding(key.WithKeys("/"))
 	keyGoTo      = key.NewBinding(key.WithKeys("g"))
+	keyFind      = key.NewBinding(key.WithKeys("f"))
 	keyShow      = key.NewBinding(key.WithKeys("enter"))
 	keyShowAll   = key.NewBinding(key.WithKeys("a"))
 	keyCopy      = key.NewBinding(key.WithKeys("y"))
@@ -64,7 +65,7 @@ var (
 	treeFullHelp = []key.Binding{
 		withHelp(keyDown, "j/k", "move"), withHelp(keyOpen, "enter/l/→", "open"),
 		withHelp(keyClose, "h/←", "close"), withHelp(keyFilter, "/", "filter"),
-		withHelp(keyGoTo, "g", "go to path"), withHelp(keyNew, "n", "new secret"), keyDeletePath,
+		withHelp(keyGoTo, "g", "go to path"), withHelp(keyFind, "f", "find key"), withHelp(keyNew, "n", "new secret"), keyDeletePath,
 		withHelp(keyEsc, "esc", "clear filter"),
 		withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
 	}
@@ -75,6 +76,19 @@ var (
 	goToHelp = []key.Binding{
 		withHelp(keyEnter, "enter", "ok"), withHelp(keyTab, "tab", "use folder"), withHelp(keyEsc, "esc", "cancel"),
 		withHelp(keyEraseAll, "ctrl+u", "erase"), withHelp(keyCtrlC, "ctrl+c", "quit"),
+	}
+	findHelp = []key.Binding{
+		withHelp(keyEnter, "enter", "search"), withHelp(keyEsc, "esc", "cancel"),
+		withHelp(keyEraseAll, "ctrl+u", "erase"), withHelp(keyCtrlC, "ctrl+c", "quit"),
+	}
+	// The result list of f.
+	searchShortHelp = []key.Binding{
+		withHelp(keyDown, "j/k", "move"), withHelp(keyOpen, "enter", "open"), withHelp(keyBack, "esc", "back"),
+		withHelp(keyHelp, "?", "more"), withHelp(keyQuit, "q", "quit"),
+	}
+	searchFullHelp = []key.Binding{
+		withHelp(keyDown, "j/k", "move"), withHelp(keyOpen, "enter/l/→", "open"),
+		withHelp(keyBack, "h/←/esc", "back"), withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
 	}
 	newPathHelp = []key.Binding{
 		withHelp(keyEnter, "enter", "make"), withHelp(keyTab, "tab", "use folder"), withHelp(keyEsc, "esc", "cancel"),

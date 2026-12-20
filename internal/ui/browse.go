@@ -54,6 +54,13 @@ type browse struct {
 	going bool
 	goNew bool
 	goErr string
+	// findIn is the input of f, and finding is true while it has focus. find is the search of f:
+	// set at f, and its list shows once the search starts; nil when there is none. finds counts the
+	// searches, so that a result of an earlier one is dropped.
+	findIn  textinput.Model
+	finding bool
+	find    *search
+	finds   int
 	// treeNote is the help line note in tree focus (n with --read-only), until the next key.
 	treeNote string
 	// del is the open question of d in the tree, and deleting is true while its delete runs.
@@ -101,8 +108,12 @@ func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int, clk clo
 	// Faint is no color: it shows on light and dark terminals.
 	st.Focused.Placeholder = lipgloss.NewStyle().Faint(true)
 	g.SetStyles(st)
+	fi := textinput.New()
+	fi.Prompt = "key: "
+	fi.KeyMap.Paste.SetEnabled(false)
+	fi.SetStyles(st)
 	b := browse{
-		client: c, ctx: ctx, gen: gen, tree: newTree(opts.Mounts), visible: 1, filter: in, goTo: g,
+		client: c, ctx: ctx, gen: gen, tree: newTree(opts.Mounts), visible: 1, filter: in, goTo: g, findIn: fi,
 		clock: clk, hideAfter: opts.HideAfter, readOnly: opts.ReadOnly, written: written,
 	}
 	if len(opts.Mounts) > 0 {
@@ -133,7 +144,7 @@ func (b browse) asksQuit() bool {
 type quitMsg struct{}
 
 // treeInput reports whether an input of the left panel has focus.
-func (b browse) treeInput() bool { return b.filtering || b.going }
+func (b browse) treeInput() bool { return b.filtering || b.going || b.finding }
 
 // rows gives the visible rows, with the filter applied.
 func (b browse) rows() []row { return b.tree.rows(b.filter.Value()) }
@@ -150,13 +161,14 @@ func (b browse) inputLines() int {
 	return 0
 }
 
-// sizeTreeInputs gives the filter and the go-to input the width of the left panel without their
+// sizeTreeInputs gives the filter, the go-to input and the input of f the width of the left panel without their
 // prompts. An input scrolls a long text in Update, so the stored input needs the width; the width
 // of the copy that view draws is not enough.
 func (b *browse) sizeTreeInputs() {
 	leftW, _ := panelWidths(b.width)
 	b.filter.SetWidth(treeInputWidth(leftW, b.filter.Prompt))
 	b.goTo.SetWidth(treeInputWidth(leftW, b.goTo.Prompt))
+	b.findIn.SetWidth(treeInputWidth(leftW, b.findIn.Prompt))
 }
 
 // treeInputWidth is the width of the text of an input with prompt in a left panel of leftW.
@@ -176,6 +188,9 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 		b.visible = max(msg.Height-2, 1)
 		b.width = msg.Width
 		b.scroll()
+		if b.find != nil {
+			b.find.scroll(b.window())
+		}
 		b.sec = b.sec.scroll(b.secretSize()).sized(b.secretSize())
 		if b.del != nil {
 			b.del.input.SetWidth(b.delFieldWidth())
@@ -260,6 +275,8 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 		return b.versionDone(msg)
 	case deletePathMsg:
 		return b.deletePathDone(msg)
+	case searchMsg:
+		return b.searchDone(msg)
 	case versionsMsg:
 		return b.versions(msg), nil
 	case versionMsg:
@@ -297,6 +314,9 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 		if b.filtering {
 			return b.filterInput(msg)
 		}
+		if b.finding {
+			return b.findInput(msg)
+		}
 	case tea.KeyPressMsg:
 		if b.focus == keysFocus {
 			return b.secretKey(msg)
@@ -315,6 +335,12 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 		}
 		if b.filtering {
 			return b.filterKey(msg)
+		}
+		if b.finding {
+			return b.findKey(msg)
+		}
+		if b.find != nil {
+			return b.searchKey(msg)
 		}
 		return b.key(msg)
 	}
@@ -378,6 +404,8 @@ func (b browse) key(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 		return b, b.filter.Focus()
 	case key.Matches(msg, keyGoTo):
 		return b.openGoTo(false, "go to: ")
+	case key.Matches(msg, keyFind):
+		return b.openFind()
 	case key.Matches(msg, keyNew) && b.readOnly:
 		b.treeNote = readOnlyNote
 		return b, nil
@@ -642,21 +670,28 @@ func panelWidths(width int) (left, right int) {
 
 // folderOfCursor is the full path of the folder of the cursor row, for the go-to input.
 func (b browse) folderOfCursor() string {
+	n := b.folderNode()
+	if n == nil {
+		return ""
+	}
+	return clean(n.mount + "/" + n.path)
+}
+
+// folderNode is the mount or folder of the cursor row: the node itself, the node of a message
+// row, or the parent of a secret. It is nil when there is no row.
+func (b browse) folderNode() *node {
 	rows := b.rows()
 	if b.cursor >= len(rows) {
-		return ""
+		return nil
 	}
 	n := rows[b.cursor].n
 	if n == nil && b.cursor > 0 {
 		n = rows[b.cursor-1].n
 	}
-	if n == nil {
-		return ""
-	}
-	if n.kind == secretKind {
+	if n != nil && n.kind == secretKind {
 		n = n.parent
 	}
-	return clean(n.mount + "/" + n.path)
+	return n
 }
 
 // goKey handles a key while the go-to input has focus. Every key goes to the input, except enter
@@ -874,13 +909,24 @@ func (b browse) view(width, height int) string {
 	// MaxHeight cuts a right panel with wrapped lines, so that the screen keeps its size.
 	panel := lipgloss.NewStyle().Border(lipgloss.NormalBorder()).Height(height).MaxHeight(height)
 
+	if b.find != nil && !b.finding {
+		left, title, r := b.searchView(rightW-3, inner)
+		if b.focus == keysFocus {
+			r = b.sec.view(rightW-3, inner)
+		}
+		return lipgloss.JoinHorizontal(lipgloss.Top,
+			treePanel(title, left, leftW, height), panel.Width(rightW).PaddingLeft(1).Render(r))
+	}
 	rows := b.rows()
 	var left []string
 	var path, detail string
 	if b.treeInput() {
 		in := b.filter
-		if b.going {
+		switch {
+		case b.going:
 			in = b.goTo
+		case b.finding:
+			in = b.findIn
 		}
 		w := treeInputWidth(leftW, in.Prompt)
 		if b.going {
@@ -914,6 +960,9 @@ func (b browse) view(width, height int) string {
 	}
 	if i, n := position(rows, b.cursor); n > 0 {
 		title += " " + strconv.Itoa(i) + "/" + strconv.Itoa(n)
+	}
+	if b.finding {
+		title = "find in " + clean(writtenKey(b.find.mount, b.find.root))
 	}
 	r := path
 	if path != "" && detail != "" {
