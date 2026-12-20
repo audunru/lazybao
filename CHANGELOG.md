@@ -1,3 +1,5 @@
+## [0.2.1](https://github.com/audunru/lazybao/compare/v0.2.0...v0.2.1) (2026-12-20)
+
 ## [0.2.0](https://github.com/audunru/lazybao/compare/v0.1.4...v0.2.0) (2026-12-19)
 
 ### Features
