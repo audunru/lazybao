@@ -51,6 +51,7 @@ func (b browse) askDeletePath(r row) (browse, tea.Cmd) {
 	in.Prompt = "> "
 	// As in the other fields: no ctrl+v, which reads the clipboard with an external program.
 	in.KeyMap.Paste.SetEnabled(false)
+	in.SetWidth(b.delFieldWidth())
 	cmd := in.Focus()
 	b.del = &delAsk{mount: r.n.mount, path: r.n.path, input: in}
 	return b, cmd
@@ -71,6 +72,8 @@ func (b browse) deleteAnswer(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 		b.del = nil
 		return b, nil
 	}
+	// The field scrolls in Update, so it needs the width of the panel, which can change.
+	a.input.SetWidth(b.delFieldWidth())
 	var cmd tea.Cmd
 	a.input, cmd = a.input.Update(msg)
 	b.del = &a
@@ -118,9 +121,21 @@ func (b browse) deletePathDone(msg deletePathMsg) (browse, tea.Cmd) {
 	if n == nil {
 		return b, nil
 	}
-	b.keep(func() { b.tree.remove(n) })
+	b.keep(func() {
+		if n.typed {
+			// A row from g: the typed folders above it that it leaves empty go too.
+			b.tree.dropTyped(n)
+			return
+		}
+		b.tree.remove(n)
+	})
 	var cmds []tea.Cmd
 	for p := n.parent; p != nil; p = p.parent {
+		// A folder that was never listed (g opened it) has no list to refresh, and its LIST can
+		// be denied.
+		if p.state == notLoaded {
+			continue
+		}
 		p.state = loading
 		cmds = append(cmds, b.list(p))
 	}
@@ -137,9 +152,14 @@ func (b browse) delView(width, height int) string {
 	out = append(out, wrap("The secret, all its versions and its metadata are permanently deleted and cannot be read or recovered later.", width)...)
 	out = append(out, "")
 	out = append(out, wrap("Type "+full+" and press enter to delete it.", width)...)
-	in := b.del.input
-	in.SetWidth(max(width-lipgloss.Width(in.Prompt)-1, 1))
 	height = max(height, 1)
-	out = append(out[:min(height-1, len(out))], in.View())
+	out = append(out[:min(height-1, len(out))], b.del.input.View())
 	return strings.Join(out, "\n")
+}
+
+// delFieldWidth is the width of the text in the field of d: the right panel without the prompt
+// and the cursor.
+func (b browse) delFieldWidth() int {
+	w, _ := b.secretSize()
+	return max(w-lipgloss.Width("> ")-1, 1)
 }

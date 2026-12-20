@@ -163,6 +163,9 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 		b.width = msg.Width
 		b.scroll()
 		b.sec = b.sec.scroll(b.secretSize()).sized(b.secretSize())
+		if b.del != nil {
+			b.del.input.SetWidth(b.delFieldWidth())
+		}
 	case mountsMsg:
 		if msg.gen != b.gen {
 			return b, nil

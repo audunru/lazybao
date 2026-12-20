@@ -417,8 +417,8 @@ func (m model) bindings() []key.Binding {
 	return m.withoutEdit(treeShortHelp)
 }
 
-// withoutEdit gives bs with e, n, the version actions and the delete of a path disabled when lazybao runs with
-// --read-only, so that the help does not show them.
+// withoutEdit gives bs with e, n, the version actions and the delete of a path disabled when
+// lazybao runs with --read-only, so that the help does not show them.
 func (m model) withoutEdit(bs []key.Binding) []key.Binding {
 	if !m.opts.ReadOnly {
 		return bs

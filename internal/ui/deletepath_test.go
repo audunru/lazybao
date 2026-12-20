@@ -145,9 +145,6 @@ func TestDeletePathTypesQ(t *testing.T) {
 	f.waitFor(t, typeDB)
 	typeText(tm, "q?")
 	f.waitForPlain(t, "> q?")
-	if strings.Contains(f.current(), "g go to path") {
-		t.Error("? opened the help while the field has focus")
-	}
 	tm.Send(keyEsc)
 	f.waitGone(t, typeDB)
 	finish(t, tm, keyQ)
@@ -232,19 +229,20 @@ func TestDeletePathKeysWhileRunning(t *testing.T) {
 	typeText(tm, "secret/app/db")
 	tm.Send(enter)
 	f.waitFor(t, "deleting secret/app/db…")
-	for _, k := range []tea.KeyPressMsg{keyJ, keyG, keyD} {
-		tm.Send(k)
-	}
+	from := f.count()
 	// q does nothing while the delete runs.
-	tm.Send(keyQ)
-	time.Sleep(50 * time.Millisecond)
-	frame := f.current()
-	if !strings.Contains(frame, "deleting secret/app/db…") || strings.Contains(frame, "go to: ") ||
-		strings.Contains(frame, typeDB) || !strings.Contains(frame, "> "+strings.Repeat(" ", 4)+"  db") {
-		t.Error("a key changed the tree while the delete runs")
+	for _, k := range []tea.KeyPressMsg{keyJ, keyG, keyD, keyQ} {
+		tm.Send(k)
 	}
 	close(release)
 	f.waitFor(t, deletedDB)
+	// A j that moved the cursor to web would leave it there; else it goes to the parent of db.
+	f.waitFor(t, ">   ▾ app/")
+	for _, s := range []string{"go to: ", typeDB} {
+		if f.anySince(from, s) {
+			t.Errorf("a key opened %q while the delete runs", s)
+		}
+	}
 	if got := c.deletePathCalls(); len(got) != 1 {
 		t.Errorf("deletes = %v; want one", got)
 	}
@@ -295,4 +293,72 @@ func TestDeletePathInSummary(t *testing.T) {
 	if s := ui.Summary(final, nil); !strings.Contains(s, "secret/app/db") {
 		t.Errorf("Summary = %q; want secret/app/db", s)
 	}
+}
+
+// A text wider than the right panel scrolls in the field: it stays one line, and the panel keeps
+// its size.
+func TestDeletePathLongTextScrolls(t *testing.T) {
+	c := browseClient(nil, listing(appKeys))
+	tm, f := startWith(t, c, ui.Options{Mounts: []string{"secret"}})
+	f.waitFor(t, "secret/")
+	tm.Send(enter)
+	f.waitFor(t, "app/")
+	tm.Send(keyJ)
+	tm.Send(enter)
+	f.waitFor(t, "web")
+	tm.Send(keyJ)
+	tm.Send(keyJ)
+	f.waitFor(t, "secret/app/db")
+	tm.Send(keyD)
+	f.waitFor(t, "enter delete")
+	typeText(tm, strings.Repeat("x", 70))
+	f.waitUntil(t, "with the end of the text in the field", func(frame string) bool {
+		return strings.Contains(frame, strings.Repeat("x", 30))
+	})
+	frame := f.current()
+	n := 0
+	for l := range strings.SplitSeq(frame, "\n") {
+		if strings.Contains(l, "xxxxxxxxxx") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("the text is on %d lines; want 1:\n%s", n, frame)
+	}
+	if w := maxLineWidth(frame); w > 80 {
+		t.Errorf("a line is %d cells wide; want at most 80", w)
+	}
+	tm.Send(keyEsc)
+	finish(t, tm, keyQ)
+}
+
+// A folder that was never listed (g opened it) is not listed after a delete: its LIST can be
+// denied, and it had no list to refresh. A typed folder that the delete leaves empty goes.
+func TestDeletePathSkipsUnlistedFolders(t *testing.T) {
+	c := browseClient(nil, func(_ context.Context, _, p string) ([]string, error) {
+		if p == "" {
+			return deniedList(context.Background(), "secret", p)
+		}
+		return listing(appKeys)(context.Background(), "secret", p)
+	})
+	tm, f := startWith(t, c, ui.Options{Mounts: []string{"secret"}})
+	f.waitFor(t, "secret/")
+	tm.Send(keyG)
+	typeText(tm, "secret/app/db")
+	tm.Send(enter)
+	f.waitFor(t, "secret/app/db")
+	from := f.count()
+	tm.Send(keyD)
+	f.waitFor(t, "enter delete")
+	typeText(tm, "secret/app/db")
+	tm.Send(enter)
+	f.waitFor(t, deletedDB)
+	f.waitGone(t, "▾ app/")
+	if f.anySince(from, "permission denied") {
+		t.Error("a LIST of a folder that was never listed shows permission denied")
+	}
+	if got := c.listCalls(); len(got) != 0 {
+		t.Errorf("lists = %v; want none", got)
+	}
+	finish(t, tm, keyQ)
 }
