@@ -203,3 +203,13 @@ func versionOpError(err error, op verOp, n int) string {
 	}
 	return fmt.Sprintf("cannot %s version %d: %s", op.verb(), n, kindText(err))
 }
+
+// deletePathError returns the text that the help line shows when the delete of the secret full
+// fails. It never shows the text of err.
+func deletePathError(err error, full string) string {
+	var be *bao.Error
+	if errors.As(err, &be) && be.Kind == bao.Denied {
+		return "permission denied: this token cannot delete " + full
+	}
+	return "cannot delete " + full + ": " + kindText(err)
+}

@@ -217,14 +217,14 @@ func (v secretView) vaskView(width, height int) string {
 	n := strconv.Itoa(v.vask.n)
 	switch v.vask.op {
 	case opDelete:
-		out = append(out, wrap("Delete version "+n+"? It can be undeleted later. y/N", width)...)
+		out = append(out, wrapWords("Delete version "+n+"? It can be undeleted later. y/N", width)...)
 	case opUndelete:
-		out = append(out, wrap("Undelete version "+n+"? y/N", width)...)
+		out = append(out, wrapWords("Undelete version "+n+"? y/N", width)...)
 	case opDestroy:
-		out = append(out, wrap("Destroy version "+n+"?", width)...)
-		out = append(out, wrap("It is permanently destroyed and cannot be read or recovered later.", width)...)
+		out = append(out, wrapWords("Destroy version "+n+"?", width)...)
+		out = append(out, wrapWords("It is permanently destroyed and cannot be read or recovered later.", width)...)
 		out = append(out, "")
-		out = append(out, wrap("Type "+n+" and press enter to destroy it.", width)...)
+		out = append(out, wrapWords("Type "+n+" and press enter to destroy it.", width)...)
 		out = append(out, v.vask.input.View())
 	}
 	return strings.Join(out[:min(height, len(out))], "\n")

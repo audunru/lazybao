@@ -325,6 +325,28 @@ func wrap(s string, width int) []string {
 	return append(out, b.String())
 }
 
+// wrapWords breaks the text s into lines of at most width cells at spaces, so that the words of a
+// question stay whole. A word wider than width is broken as wrap breaks it. Spaces between words
+// become one space. It gives one line for an empty s.
+func wrapWords(s string, width int) []string {
+	width = max(width, 1)
+	var out []string
+	line := ""
+	for _, word := range strings.Fields(s) {
+		if line != "" && lipgloss.Width(line)+1+lipgloss.Width(word) <= width {
+			line += " " + word
+			continue
+		}
+		if line != "" {
+			out = append(out, line)
+		}
+		parts := wrap(word, width)
+		out = append(out, parts[:len(parts)-1]...)
+		line = parts[len(parts)-1]
+	}
+	return append(out, line)
+}
+
 // cutMiddle shortens s to width cells with "…" in the middle. The start and the end of a long key
 // name stay visible, so two keys with the same start still look different.
 func cutMiddle(s string, width int) string {

@@ -438,3 +438,39 @@ func TestVersionOpsNarrowDenied(t *testing.T) {
 		t.Error("a denied action changed version 1")
 	}
 }
+
+func TestDeletePathRoot(t *testing.T) {
+	// The folder of path holds only path, so that its LIST shows the delete.
+	folder := integration.EditPath(t) + "/"
+	path := folder + "db"
+	integration.Put(t, path, map[string]any{"k": seed.EditValues()[0]})
+	integration.Put(t, path, map[string]any{"k": seed.EditValues()[1]})
+	c := connect(t, seed.RootToken)
+	ctx := context.Background()
+	err := c.DeletePath(ctx, "secret", path)
+	integration.LogErr(t, err)
+	if err != nil {
+		t.Fatal("DeletePath failed")
+	}
+	_, err = c.Versions(ctx, "secret", path)
+	var be *bao.Error
+	if !errors.As(err, &be) || be.Status != 404 {
+		t.Errorf("Versions after DeletePath: %v; want status 404", err)
+	}
+	keys, err := c.List(ctx, "secret", folder)
+	integration.LogErr(t, err)
+	if err != nil || len(keys) != 0 {
+		t.Errorf("List of the folder after DeletePath: error %v, %d keys; want none", err != nil, len(keys))
+	}
+}
+
+func TestDeletePathNarrowDenied(t *testing.T) {
+	path := integration.EditPath(t)
+	integration.Put(t, path, map[string]any{"k": seed.EditValues()[0]})
+	err := connect(t, seed.NarrowToken).DeletePath(context.Background(), "secret", path)
+	integration.LogErr(t, err)
+	wantKind(t, err, bao.Denied)
+	if v, _ := integration.Get(t, path); v != 1 {
+		t.Errorf("after a denied DeletePath: version %d; want 1", v)
+	}
+}

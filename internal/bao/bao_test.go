@@ -747,3 +747,44 @@ func TestVersionOpErrorHasNoBody(t *testing.T) {
 		})
 	}
 }
+
+func TestDeletePathSendsDelete(t *testing.T) {
+	var raw []byte
+	var method string
+	c, paths := listClient(t, func(w http.ResponseWriter, r *http.Request) {
+		method = r.Method
+		raw, _ = io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	if err := c.DeletePath(context.Background(), "secret", "app/db"); err != nil {
+		t.Fatalf("DeletePath: %v", err)
+	}
+	if p := *paths; len(p) != 1 || p[0] != "/v1/secret/metadata/app/db" {
+		t.Errorf("paths = %v", p)
+	}
+	if method != http.MethodDelete {
+		t.Errorf("method = %s; want DELETE", method)
+	}
+	if len(raw) != 0 {
+		t.Errorf("body = %s; want none", raw)
+	}
+}
+
+func TestDeletePathDenied(t *testing.T) {
+	c, _ := listClient(t, reply(403, "application/json", `{"errors":["permission denied"]}`))
+	err := c.DeletePath(context.Background(), "secret", "app/db")
+	wantKind(t, err, Denied, 403)
+	var be *Error
+	if errors.As(err, &be) && be.Op != "delete the secret" {
+		t.Errorf("Op = %q; want %q", be.Op, "delete the secret")
+	}
+}
+
+func TestDeletePathErrorHasNoBody(t *testing.T) {
+	c, _ := listClient(t, reply(500, "application/json", `{"errors":["`+marker+`"]}`))
+	err := c.DeletePath(context.Background(), "secret", "app/db")
+	wantKind(t, err, Other, 500)
+	if strings.Contains(err.Error(), marker) {
+		t.Errorf("error text holds the body: %v", err)
+	}
+}

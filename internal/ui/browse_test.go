@@ -995,3 +995,18 @@ func TestTitlePositionFilter(t *testing.T) {
 	tm.Send(keyEsc)
 	finish(t, tm, keyQ)
 }
+
+// A text wider than the left panel scrolls in the go-to and filter inputs: the end, where the
+// cursor is, stays visible.
+func TestTreeInputLongTextScrolls(t *testing.T) {
+	_, tm, f := openTree(t, ui.Options{})
+	long := strings.Repeat("x", 60) + "END"
+	for _, open := range []tea.KeyPressMsg{keyG, {Code: '/', Text: "/"}} {
+		tm.Send(open)
+		typeText(tm, long)
+		f.waitFor(t, "xEND")
+		tm.Send(keyEsc)
+		f.waitGone(t, "xEND")
+	}
+	finish(t, tm, keyQ)
+}

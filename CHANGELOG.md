@@ -1,3 +1,11 @@
+## [0.3.0](https://github.com/audunru/lazybao/compare/v0.2.1...v0.3.0) (2026-12-20)
+
+### Features
+
+* delete a whole secret path ([#64](https://github.com/audunru/lazybao/issues/64)) ([8d51fec](https://github.com/audunru/lazybao/commit/8d51fec9ab86d575b51199cfa035445311ab05ea))
+
+## [0.2.1](https://github.com/audunru/lazybao/compare/v0.2.0...v0.2.1) (2026-12-20)
+
 ## [0.2.0](https://github.com/audunru/lazybao/compare/v0.1.4...v0.2.0) (2026-12-19)
 
 ### Features

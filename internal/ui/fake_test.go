@@ -30,6 +30,8 @@ type fakeClient struct {
 	deleteVersion   func(ctx context.Context, mount, path string, version int) error
 	undeleteVersion func(ctx context.Context, mount, path string, version int) error
 	destroyVersion  func(ctx context.Context, mount, path string, version int) error
+	// deletePath deletes a whole path; nil is success.
+	deletePath func(ctx context.Context, mount, path string) error
 
 	mu      sync.Mutex
 	token   string
@@ -45,6 +47,8 @@ type fakeClient struct {
 	// versionOps is "<op> " + mount + "/" + path + "@" + version of each version action, e.g.
 	// "delete secret/app/db@3".
 	versionOps []string
+	// deletes is mount + "/" + path of each DeletePath call.
+	deletes []string
 }
 
 // fakeWrite is one Write call.
@@ -183,6 +187,22 @@ func (f *fakeClient) versionOpCalls() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.versionOps...)
+}
+
+func (f *fakeClient) DeletePath(ctx context.Context, mount, path string) error {
+	f.mu.Lock()
+	f.deletes = append(f.deletes, mount+"/"+path)
+	f.mu.Unlock()
+	if f.deletePath == nil {
+		return nil
+	}
+	return f.deletePath(ctx, mount, path)
+}
+
+func (f *fakeClient) deletePathCalls() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.deletes...)
 }
 
 func (f *fakeClient) mountCalls() int {
