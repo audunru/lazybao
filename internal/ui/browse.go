@@ -150,6 +150,20 @@ func (b browse) inputLines() int {
 	return 0
 }
 
+// sizeTreeInputs gives the filter and the go-to input the width of the left panel without their
+// prompts. An input scrolls a long text in Update, so the stored input needs the width; the width
+// of the copy that view draws is not enough.
+func (b *browse) sizeTreeInputs() {
+	leftW, _ := panelWidths(b.width)
+	b.filter.SetWidth(treeInputWidth(leftW, b.filter.Prompt))
+	b.goTo.SetWidth(treeInputWidth(leftW, b.goTo.Prompt))
+}
+
+// treeInputWidth is the width of the text of an input with prompt in a left panel of leftW.
+func treeInputWidth(leftW int, prompt string) int {
+	return max(leftW-5-lipgloss.Width(prompt), 1)
+}
+
 // window is the number of tree rows that fit in the left panel under the input.
 func (b browse) window() int {
 	return max(b.visible-b.inputLines(), 1)
@@ -166,6 +180,7 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 		if b.del != nil {
 			b.del.input.SetWidth(b.delFieldWidth())
 		}
+		b.sizeTreeInputs()
 	case mountsMsg:
 		if msg.gen != b.gen {
 			return b, nil
@@ -327,6 +342,7 @@ func (b browse) filterKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 // filterInput gives msg to the input. The cursor stays on its node. When the text changes and
 // the node of the cursor does not match the new text, the cursor moves to the first match.
 func (b browse) filterInput(msg tea.Msg) (browse, tea.Cmd) {
+	b.sizeTreeInputs()
 	var cmd tea.Cmd
 	before := b.filter.Value()
 	b.keep(func() { b.filter, cmd = b.filter.Update(msg) })
@@ -433,6 +449,7 @@ func (b browse) key(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 func (b browse) openGoTo(isNew bool, prompt string) (browse, tea.Cmd) {
 	b.going, b.goNew, b.goErr = true, isNew, ""
 	b.goTo.Prompt = prompt
+	b.sizeTreeInputs()
 	b.goTo.SetValue("")
 	b.scroll()
 	return b, b.goTo.Focus()
@@ -652,6 +669,7 @@ func (b browse) goKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 		return b.goEnter()
 	case key.Matches(msg, keyTab):
 		b.goErr = ""
+		b.sizeTreeInputs()
 		b.goTo.SetValue(b.folderOfCursor())
 		b.goTo.CursorEnd()
 		return b, nil
@@ -665,6 +683,7 @@ func (b browse) goKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 }
 
 func (b browse) goInput(msg tea.Msg) (browse, tea.Cmd) {
+	b.sizeTreeInputs()
 	var cmd tea.Cmd
 	b.goErr = ""
 	b.goTo, cmd = b.goTo.Update(msg)
@@ -863,8 +882,7 @@ func (b browse) view(width, height int) string {
 		if b.going {
 			in = b.goTo
 		}
-		w := max(leftW-5-lipgloss.Width(in.Prompt), 1)
-		in.SetWidth(w)
+		w := treeInputWidth(leftW, in.Prompt)
 		if b.going {
 			// The input cuts a long placeholder at its end. The end of the folder is where enter
 			// goes, so the placeholder is cut at its start.
