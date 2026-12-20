@@ -484,10 +484,13 @@ func (b browse) openGoTo(isNew bool, prompt string) (browse, tea.Cmd) {
 }
 
 // open starts the read of the secret mount/path and moves the focus to its keys.
-func (b browse) open(mount, path string) (browse, tea.Cmd) {
+func (b browse) open(mount, path string) (browse, tea.Cmd) { return b.openAt(mount, path, "") }
+
+// openAt is open with the cursor on the key name at when the secret has it.
+func (b browse) openAt(mount, path, at string) (browse, tea.Cmd) {
 	b.seq++
 	b.focus, b.sec = keysFocus, newSecretView(mount, path)
-	b.sec.readOnly = b.readOnly
+	b.sec.readOnly, b.sec.at = b.readOnly, at
 	c, ctx, gen, seq := b.client, b.ctx, b.gen, b.seq
 	return b, func() tea.Msg {
 		s, err := c.Read(ctx, mount, path)

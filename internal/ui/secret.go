@@ -72,6 +72,9 @@ type secretView struct {
 	// version action runs.
 	vask   *verAsk
 	acting bool
+	// at is the key name that the cursor goes to when the secret loads: the first matching key
+	// of a search hit. "" puts the cursor on the first key.
+	at string
 }
 
 // newSecretView is the view of mount/path while it loads.
@@ -93,6 +96,9 @@ func (v secretView) loaded(s bao.Secret, err error) secretView {
 	}
 	slices.Sort(v.keys)
 	v.shown = make([]bool, len(v.keys))
+	if i := slices.Index(v.keys, v.at); v.at != "" && i >= 0 {
+		v.cursor = i
+	}
 	return v
 }
 

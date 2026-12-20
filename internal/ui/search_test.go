@@ -230,3 +230,38 @@ func TestSearchHelp(t *testing.T) {
 	f.waitFor(t, "esc back")
 	finish(t, tm, keyQ)
 }
+
+func TestSearchOpenHit(t *testing.T) {
+	tm, f := findFrom(t, searchClient(), "USER")
+	f.waitFor(t, "> app/db")
+	f.waitFor(t, "3 secrets read")
+	tm.Send(enter)
+	// password sorts first, so the cursor is on username only when the search put it there.
+	f.waitFor(t, "> username")
+	f.waitFor(t, "· app/db")
+	if f.anyContains("VAL-USER-1") || f.anyContains("VAL-PASS-2") {
+		t.Error("a value shows after the open")
+	}
+	tm.Send(keyH)
+	f.waitFor(t, "> app/db")
+	f.waitFor(t, "┌ find USER 1/1 ")
+	finish(t, tm, keyQ)
+}
+
+func TestSearchOpenWhileRunning(t *testing.T) {
+	c := searchClient()
+	release := make(chan struct{})
+	c.read = gatedRead(c.read, "top", release)
+	tm, f := findFrom(t, c, "o")
+	f.waitFor(t, "app/db")
+	waitReads(t, c, 3)
+	tm.Send(keyJ)
+	f.waitFor(t, "> app/db")
+	tm.Send(enter)
+	f.waitFor(t, "> password")
+	close(release)
+	tm.Send(keyH)
+	f.waitFor(t, "┌ find o 2/3 ")
+	f.waitFor(t, "  top")
+	finish(t, tm, keyQ)
+}

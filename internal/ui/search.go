@@ -200,6 +200,9 @@ func (b browse) searchKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 		s.cursor = min(s.cursor+1, len(s.hits)-1)
 	case key.Matches(msg, keyUp):
 		s.cursor = max(s.cursor-1, 0)
+	case key.Matches(msg, keyOpen):
+		h := s.hits[s.cursor]
+		return b.openAt(s.mount, h.path, h.keys[0])
 	}
 	s.scroll(b.window())
 	return b, nil
