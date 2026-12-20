@@ -1,3 +1,9 @@
+## [0.4.0](https://github.com/audunru/lazybao/compare/v0.3.0...v0.4.0) (2026-12-20)
+
+### Features
+
+* **ui:** find secrets by key name ([#65](https://github.com/audunru/lazybao/issues/65)) ([c56f943](https://github.com/audunru/lazybao/commit/c56f943d089aaf69118177b351939c76c9a63667))
+
 ## [0.3.0](https://github.com/audunru/lazybao/compare/v0.2.1...v0.3.0) (2026-12-20)
 
 ### Features
