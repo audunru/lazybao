@@ -202,7 +202,8 @@ func TestNewPathConflict(t *testing.T) {
 func TestNewPathReadOnly(t *testing.T) {
 	_, tm, f := openTree(t, ui.Options{ReadOnly: true})
 	tm.Send(keyQuestion)
-	f.waitFor(t, "g go to path")
+	// esc clear filter is only in the full help.
+	f.waitFor(t, "esc clear filter")
 	if strings.Contains(f.current(), "n new secret") {
 		t.Error("the help shows n with --read-only")
 	}
