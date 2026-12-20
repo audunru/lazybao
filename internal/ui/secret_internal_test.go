@@ -104,3 +104,28 @@ func TestCutMiddle(t *testing.T) {
 		}
 	}
 }
+
+func TestWrapWords(t *testing.T) {
+	cases := []struct {
+		s     string
+		width int
+		want  []string
+	}{
+		{
+			"Delete version 3? It can be undeleted later. y/N", 20,
+			[]string{"Delete version 3? It", "can be undeleted", "later. y/N"},
+		},
+		{"Undelete version 3? y/N", 45, []string{"Undelete version 3? y/N"}},
+		// A word wider than width is broken as wrap breaks it.
+		{
+			"Type secret/app/database and press enter", 10,
+			[]string{"Type", "secret/app", "/database", "and press", "enter"},
+		},
+		{"", 10, []string{""}},
+	}
+	for _, c := range cases {
+		if got := wrapWords(c.s, c.width); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("wrapWords(%q, %d) = %q; want %q", c.s, c.width, got, c.want)
+		}
+	}
+}
