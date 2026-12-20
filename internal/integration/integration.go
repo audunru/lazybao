@@ -321,6 +321,20 @@ func currentVersion(ctx context.Context, c *client, path string) (int, error) {
 	return md.Data.CurrentVersion, err
 }
 
+// Exists reports whether path has metadata on the server, read with the root token. It stops the
+// test on an error. The message names the path and the status only.
+func Exists(t *testing.T, path string) bool {
+	t.Helper()
+	Setup(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	v, err := currentVersion(ctx, newClient(seed.RootToken), path)
+	if err != nil {
+		t.Fatalf("Exists %s: %v", path, err)
+	}
+	return v > 0
+}
+
 // DeleteVersion deletes version of path with the root token (soft delete: the data can come
 // back). It stops the test on an error. The message names the path and the status only.
 func DeleteVersion(t *testing.T, path string, version int) {

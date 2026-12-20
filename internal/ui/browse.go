@@ -56,6 +56,9 @@ type browse struct {
 	goErr string
 	// treeNote is the help line note in tree focus (n with --read-only), until the next key.
 	treeNote string
+	// del is the open question of d in the tree, and deleting is true while its delete runs.
+	del      *delAsk
+	deleting bool
 	// focus is the panel that gets the keys. sec is the secret of the right panel in key focus;
 	// seq counts its reads, so that the result of an earlier read is dropped.
 	focus focus
@@ -113,10 +116,10 @@ func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int, clk clo
 }
 
 // inputActive reports whether an input has focus, so that q and ? are typed or are answers: the
-// filter, the go-to input, the editor of a value or a question. While a save or a version action
-// runs, q and ? do nothing too.
+// filter, the go-to input, the field of d, the editor of a value or a question. While a save, a
+// version action or the delete of a path runs, q and ? do nothing too.
 func (b browse) inputActive() bool {
-	return b.treeInput() || b.focus == keysFocus && (b.sec.editorOpen() || b.sec.ask != askNone || b.sec.saving ||
+	return b.treeInput() || b.del != nil || b.deleting || b.focus == keysFocus && (b.sec.editorOpen() || b.sec.ask != askNone || b.sec.saving ||
 		b.sec.vask != nil || b.sec.acting)
 }
 
@@ -147,6 +150,20 @@ func (b browse) inputLines() int {
 	return 0
 }
 
+// sizeTreeInputs gives the filter and the go-to input the width of the left panel without their
+// prompts. An input scrolls a long text in Update, so the stored input needs the width; the width
+// of the copy that view draws is not enough.
+func (b *browse) sizeTreeInputs() {
+	leftW, _ := panelWidths(b.width)
+	b.filter.SetWidth(treeInputWidth(leftW, b.filter.Prompt))
+	b.goTo.SetWidth(treeInputWidth(leftW, b.goTo.Prompt))
+}
+
+// treeInputWidth is the width of the text of an input with prompt in a left panel of leftW.
+func treeInputWidth(leftW int, prompt string) int {
+	return max(leftW-5-lipgloss.Width(prompt), 1)
+}
+
 // window is the number of tree rows that fit in the left panel under the input.
 func (b browse) window() int {
 	return max(b.visible-b.inputLines(), 1)
@@ -160,6 +177,10 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 		b.width = msg.Width
 		b.scroll()
 		b.sec = b.sec.scroll(b.secretSize()).sized(b.secretSize())
+		if b.del != nil {
+			b.del.input.SetWidth(b.delFieldWidth())
+		}
+		b.sizeTreeInputs()
 	case mountsMsg:
 		if msg.gen != b.gen {
 			return b, nil
@@ -237,6 +258,8 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 		return b, tea.Batch(cmds...)
 	case verActMsg:
 		return b.versionDone(msg)
+	case deletePathMsg:
+		return b.deletePathDone(msg)
 	case versionsMsg:
 		return b.versions(msg), nil
 	case versionMsg:
@@ -278,6 +301,14 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 		if b.focus == keysFocus {
 			return b.secretKey(msg)
 		}
+		// While a delete runs, its note stays and no key starts anything; the model handles
+		// ctrl+c.
+		if b.deleting {
+			return b, nil
+		}
+		if b.del != nil {
+			return b.deleteAnswer(msg)
+		}
 		b.treeNote = ""
 		if b.going {
 			return b.goKey(msg)
@@ -311,6 +342,7 @@ func (b browse) filterKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 // filterInput gives msg to the input. The cursor stays on its node. When the text changes and
 // the node of the cursor does not match the new text, the cursor moves to the first match.
 func (b browse) filterInput(msg tea.Msg) (browse, tea.Cmd) {
+	b.sizeTreeInputs()
 	var cmd tea.Cmd
 	before := b.filter.Value()
 	b.keep(func() { b.filter, cmd = b.filter.Update(msg) })
@@ -351,6 +383,12 @@ func (b browse) key(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 		return b, nil
 	case key.Matches(msg, keyNew):
 		return b.openGoTo(true, "new: ")
+	case key.Matches(msg, keyDeletePath):
+		var r row
+		if rows := b.rows(); len(rows) > 0 {
+			r = rows[b.cursor]
+		}
+		return b.askDeletePath(r)
 	case key.Matches(msg, keyEsc):
 		if b.filter.Value() != "" {
 			b.keep(b.filter.Reset)
@@ -411,6 +449,7 @@ func (b browse) key(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 func (b browse) openGoTo(isNew bool, prompt string) (browse, tea.Cmd) {
 	b.going, b.goNew, b.goErr = true, isNew, ""
 	b.goTo.Prompt = prompt
+	b.sizeTreeInputs()
 	b.goTo.SetValue("")
 	b.scroll()
 	return b, b.goTo.Focus()
@@ -446,6 +485,8 @@ func (b browse) relogin(gen int) (browse, tea.Cmd) {
 	// version action. The result of a version action that runs changes no view (it has the old
 	// gen), so the view does not wait for it.
 	b.sec.waiting, b.sec.ask, b.sec.hist, b.sec.vask, b.sec.acting = false, askNone, nil, nil, false
+	// The same for the question of d and a delete that runs.
+	b.del, b.deleting = nil, false
 	b.sec = b.sec.hideAll()
 	if b.sec.saving {
 		b.checkAfterSave = true
@@ -628,6 +669,7 @@ func (b browse) goKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 		return b.goEnter()
 	case key.Matches(msg, keyTab):
 		b.goErr = ""
+		b.sizeTreeInputs()
 		b.goTo.SetValue(b.folderOfCursor())
 		b.goTo.CursorEnd()
 		return b, nil
@@ -641,6 +683,7 @@ func (b browse) goKey(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 }
 
 func (b browse) goInput(msg tea.Msg) (browse, tea.Cmd) {
+	b.sizeTreeInputs()
 	var cmd tea.Cmd
 	b.goErr = ""
 	b.goTo, cmd = b.goTo.Update(msg)
@@ -839,8 +882,7 @@ func (b browse) view(width, height int) string {
 		if b.going {
 			in = b.goTo
 		}
-		w := max(leftW-5-lipgloss.Width(in.Prompt), 1)
-		in.SetWidth(w)
+		w := treeInputWidth(leftW, in.Prompt)
 		if b.going {
 			// The input cuts a long placeholder at its end. The end of the folder is where enter
 			// goes, so the placeholder is cut at its start.
@@ -880,6 +922,9 @@ func (b browse) view(width, height int) string {
 	r += splitLong(detail, rightW-3)
 	if b.focus == keysFocus {
 		r = b.sec.view(rightW-3, inner)
+	}
+	if b.del != nil {
+		r = b.delView(rightW-3, inner)
 	}
 	return lipgloss.JoinHorizontal(lipgloss.Top,
 		treePanel(title, left, leftW, height), panel.Width(rightW).PaddingLeft(1).Render(r))

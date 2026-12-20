@@ -170,3 +170,20 @@ func TestVersionOpError(t *testing.T) {
 		}
 	}
 }
+
+func TestDeletePathError(t *testing.T) {
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{&bao.Error{Kind: bao.Denied, Status: 403}, "permission denied: this token cannot delete secret/app/db"},
+		{&bao.Error{Kind: bao.Unreachable}, "cannot delete secret/app/db: OpenBao is not reachable"},
+		{&bao.Error{Kind: bao.Other, Status: 500}, "cannot delete secret/app/db: the request failed (status 500)"},
+		{errors.New("BODY"), "cannot delete secret/app/db: the request failed"},
+	}
+	for _, c := range cases {
+		if got := deletePathError(c.err, "secret/app/db"); got != c.want {
+			t.Errorf("deletePathError(%v) = %q; want %q", c.err, got, c.want)
+		}
+	}
+}

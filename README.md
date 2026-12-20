@@ -105,6 +105,7 @@ than once. lazybao then shows only these mounts and does not list them.
 | `/` | filter the visible rows by name |
 | `g` | go to a path that you type. The input shows the folder of the cursor: `enter` goes there, `tab` puts it in the input. A folder loads its list again |
 | `n` | make a new secret at a path that you type. The input works as for `g` |
+| `d` | delete the secret at the cursor with all its versions (see "Delete a whole secret") |
 | `esc` | cancel the input, or clear the filter |
 | `?` | show or hide all keys. While an input has focus, `?` types a `?` |
 | `q`, `ctrl+c` | quit. While an input has focus, `q` types a `q`: use `ctrl+c` to quit |
@@ -258,10 +259,31 @@ Each action names the version: lazybao sends `{"versions": [N]}` to
 That request deletes the version that is the latest when it arrives, and that can be a version that
 somebody wrote after you read the secret.
 
+## Delete a whole secret
+
+`d` on a secret in the tree deletes the secret, all its versions and its metadata. It does what
+"Permanently delete" in the list and "Destroy all versions" on the secret page do in the OpenBao
+web UI. lazybao asks you to type the full path, for example `secret/app/db`. `enter` deletes the
+secret only when the text is that path, and any other text deletes nothing. `esc` cancels. The web
+UI only asks you to confirm. A deleted secret is gone for good.
+
+After the delete, the row goes from the tree and the cursor moves to its folder. lazybao lists each
+folder above it again, so a folder with no secrets left goes too. The path is in the session
+summary. `--read-only` blocks `d`. `d` on a folder deletes nothing: delete its secrets one by one.
+
+lazybao sends `DELETE <mount>/metadata/<path>`, as the web UI does. The token needs `delete` on that
+path. This request names no version and has no `cas`, so it also deletes a version that somebody
+wrote after you looked. It is the only write in lazybao that does not name the version that you
+read.
+
+The web UI also has this action on the secret page. lazybao has it only in the tree: in the secret
+view, `D`, `U` and `X` act on one version and `d` deletes a key in edit mode, so a fourth delete key
+there is easy to mix up.
+
 ## Session summary and hints
 
 The tree shows `*` before each secret that lazybao wrote in this session: a save, or a delete,
-undelete or destroy of a version. When you quit, lazybao prints the paths that it wrote, after the
+undelete or destroy of a version. A deleted secret has no row, but it is in the summary. When you quit, lazybao prints the paths that it wrote, after the
 terminal UI closes. It prints no values. When it wrote nothing, it prints nothing. A save or an
 action that failed is not in the list.
 

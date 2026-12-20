@@ -621,9 +621,9 @@ const (
 func (v secretView) askLines(width int) []string {
 	switch v.ask {
 	case askQuit:
-		return wrap("Quit and discard the staged changes? y/N", width)
+		return wrapWords("Quit and discard the staged changes? y/N", width)
 	case askDiscard, askLeave:
-		return wrap("Discard the staged changes? y/N", width)
+		return wrapWords("Discard the staged changes? y/N", width)
 	case askSave:
 		out := []string{cut("Save version "+strconv.Itoa(v.s.Version+1)+"?", width), ""}
 		for _, k := range v.stagedKeys() {
@@ -638,7 +638,7 @@ func (v secretView) askLines(width int) []string {
 		}
 		return out
 	case askEmpty:
-		return wrap("Version "+strconv.Itoa(v.s.Version+1)+" will have no keys. Save it? y/N", width)
+		return wrapWords("Version "+strconv.Itoa(v.s.Version+1)+" will have no keys. Save it? y/N", width)
 	}
 	return nil
 }

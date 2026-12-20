@@ -220,6 +220,13 @@ func (t *tree) dropTyped(n *node) {
 	}
 }
 
+// remove removes n from the children of its parent. A mount has no parent and stays.
+func (t *tree) remove(n *node) {
+	if n.parent != nil {
+		n.parent.children = slices.DeleteFunc(n.parent.children, func(c *node) bool { return c == n })
+	}
+}
+
 // splitPath splits a full path such as "team/kv/a/" into the longest known mount that matches at
 // a "/" boundary and the path inside it. Leading "/" characters are ignored, and a path of only
 // "/" characters after the mount is the mount root. It refuses an unknown mount, other empty
