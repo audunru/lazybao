@@ -219,10 +219,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case quitMsg:
 		m.cancel()
 		return m, tea.Quit
-	case writeMsg, verActMsg:
+	case writeMsg, verActMsg, deletePathMsg:
 		// The result of a save goes to browse in every state, also on the login screen: it is
-		// keyed by its save number, not by the login. The result of a version action too, so
-		// that a success marks the path.
+		// keyed by its save number, not by the login. The result of a version action and of a
+		// delete of a path too, so that a success marks the path.
 		var cmd tea.Cmd
 		m.browse, cmd = m.browse.update(msg)
 		return m.resize(), cmd
@@ -403,6 +403,8 @@ func (m model) bindings() []key.Binding {
 		return m.withoutEdit(secretFullHelp)
 	case m.browse.focus == keysFocus:
 		return m.withoutEdit(secretShortHelp)
+	case m.browse.del != nil:
+		return deletePathHelp
 	case m.browse.going && m.browse.goNew:
 		return newPathHelp
 	case m.browse.going:
@@ -415,7 +417,7 @@ func (m model) bindings() []key.Binding {
 	return m.withoutEdit(treeShortHelp)
 }
 
-// withoutEdit gives bs with e, n and the version actions disabled when lazybao runs with
+// withoutEdit gives bs with e, n, the version actions and the delete of a path disabled when lazybao runs with
 // --read-only, so that the help does not show them.
 func (m model) withoutEdit(bs []key.Binding) []key.Binding {
 	if !m.opts.ReadOnly {
@@ -425,7 +427,8 @@ func (m model) withoutEdit(bs []key.Binding) []key.Binding {
 	for i := range bs {
 		if slices.ContainsFunc([]key.Binding{keyEdit, keyNew, keyDeleteVer, keyUndelete, keyDestroy}, func(w key.Binding) bool {
 			return slices.Equal(bs[i].Keys(), w.Keys())
-		}) {
+		}) || bs[i].Help() == keyDeletePath.Help() {
+			// keyDeletePath is matched by its help: keyDiff is also d, and its help stays.
 			bs[i].SetEnabled(false)
 		}
 	}

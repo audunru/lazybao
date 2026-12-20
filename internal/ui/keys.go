@@ -41,6 +41,9 @@ var (
 	keyAny = key.NewBinding(key.WithKeys("any"))
 )
 
+// keyDeletePath is d in the tree: delete the secret at the cursor.
+var keyDeletePath = withHelp(keyDelete, "d", "delete secret")
+
 // withHelp is b with the help text k and desc.
 func withHelp(b key.Binding, k, desc string) key.Binding {
 	b.SetHelp(k, desc)
@@ -61,7 +64,8 @@ var (
 	treeFullHelp = []key.Binding{
 		withHelp(keyDown, "j/k", "move"), withHelp(keyOpen, "enter/l/→", "open"),
 		withHelp(keyClose, "h/←", "close"), withHelp(keyFilter, "/", "filter"),
-		withHelp(keyGoTo, "g", "go to path"), withHelp(keyNew, "n", "new secret"), withHelp(keyEsc, "esc", "clear filter"),
+		withHelp(keyGoTo, "g", "go to path"), withHelp(keyNew, "n", "new secret"), keyDeletePath,
+		withHelp(keyEsc, "esc", "clear filter"),
 		withHelp(keyHelp, "?", "less"), withHelp(keyQuit, "q", "quit"),
 	}
 	filterHelp = []key.Binding{
@@ -151,6 +155,11 @@ var (
 	// The field of destroy. The keys are typed, so it has one list.
 	destroyHelp = []key.Binding{
 		withHelp(keyEnter, "enter", "destroy"), withHelp(keyCancel, "esc", "cancel"),
+		withHelp(keyEraseAll, "ctrl+u", "erase"), withHelp(keyCtrlC, "ctrl+c", "quit"),
+	}
+	// The field of d in the tree. The keys are typed, so it has one list.
+	deletePathHelp = []key.Binding{
+		withHelp(keyEnter, "enter", "delete"), withHelp(keyCancel, "esc", "cancel"),
 		withHelp(keyEraseAll, "ctrl+u", "erase"), withHelp(keyCtrlC, "ctrl+c", "quit"),
 	}
 	// A question. Every key is an answer, so it has one list.

@@ -56,6 +56,9 @@ type browse struct {
 	goErr string
 	// treeNote is the help line note in tree focus (n with --read-only), until the next key.
 	treeNote string
+	// del is the open question of d in the tree, and deleting is true while its delete runs.
+	del      *delAsk
+	deleting bool
 	// focus is the panel that gets the keys. sec is the secret of the right panel in key focus;
 	// seq counts its reads, so that the result of an earlier read is dropped.
 	focus focus
@@ -113,10 +116,10 @@ func newBrowse(ctx context.Context, c bao.Client, opts Options, gen int, clk clo
 }
 
 // inputActive reports whether an input has focus, so that q and ? are typed or are answers: the
-// filter, the go-to input, the editor of a value or a question. While a save or a version action
-// runs, q and ? do nothing too.
+// filter, the go-to input, the field of d, the editor of a value or a question. While a save, a
+// version action or the delete of a path runs, q and ? do nothing too.
 func (b browse) inputActive() bool {
-	return b.treeInput() || b.focus == keysFocus && (b.sec.editorOpen() || b.sec.ask != askNone || b.sec.saving ||
+	return b.treeInput() || b.del != nil || b.deleting || b.focus == keysFocus && (b.sec.editorOpen() || b.sec.ask != askNone || b.sec.saving ||
 		b.sec.vask != nil || b.sec.acting)
 }
 
@@ -237,6 +240,8 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 		return b, tea.Batch(cmds...)
 	case verActMsg:
 		return b.versionDone(msg)
+	case deletePathMsg:
+		return b.deletePathDone(msg)
 	case versionsMsg:
 		return b.versions(msg), nil
 	case versionMsg:
@@ -277,6 +282,14 @@ func (b browse) update(msg tea.Msg) (browse, tea.Cmd) {
 	case tea.KeyPressMsg:
 		if b.focus == keysFocus {
 			return b.secretKey(msg)
+		}
+		// While a delete runs, its note stays and no key starts anything; the model handles
+		// ctrl+c.
+		if b.deleting {
+			return b, nil
+		}
+		if b.del != nil {
+			return b.deleteAnswer(msg)
 		}
 		b.treeNote = ""
 		if b.going {
@@ -351,6 +364,12 @@ func (b browse) key(msg tea.KeyPressMsg) (browse, tea.Cmd) {
 		return b, nil
 	case key.Matches(msg, keyNew):
 		return b.openGoTo(true, "new: ")
+	case key.Matches(msg, keyDeletePath):
+		var r row
+		if rows := b.rows(); len(rows) > 0 {
+			r = rows[b.cursor]
+		}
+		return b.askDeletePath(r)
 	case key.Matches(msg, keyEsc):
 		if b.filter.Value() != "" {
 			b.keep(b.filter.Reset)
@@ -446,6 +465,8 @@ func (b browse) relogin(gen int) (browse, tea.Cmd) {
 	// version action. The result of a version action that runs changes no view (it has the old
 	// gen), so the view does not wait for it.
 	b.sec.waiting, b.sec.ask, b.sec.hist, b.sec.vask, b.sec.acting = false, askNone, nil, nil, false
+	// The same for the question of d and a delete that runs.
+	b.del, b.deleting = nil, false
 	b.sec = b.sec.hideAll()
 	if b.sec.saving {
 		b.checkAfterSave = true
@@ -880,6 +901,9 @@ func (b browse) view(width, height int) string {
 	r += splitLong(detail, rightW-3)
 	if b.focus == keysFocus {
 		r = b.sec.view(rightW-3, inner)
+	}
+	if b.del != nil {
+		r = b.delView(rightW-3, inner)
 	}
 	return lipgloss.JoinHorizontal(lipgloss.Top,
 		treePanel(title, left, leftW, height), panel.Width(rightW).PaddingLeft(1).Render(r))
