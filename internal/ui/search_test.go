@@ -265,3 +265,94 @@ func TestSearchOpenWhileRunning(t *testing.T) {
 	f.waitFor(t, "  top")
 	finish(t, tm, keyQ)
 }
+
+func TestSearchSkipsFailures(t *testing.T) {
+	c := searchClient()
+	denied := &bao.Error{Kind: bao.Denied, Op: "list the secrets", Status: 403}
+	c.list = func(ctx context.Context, mount, path string) ([]string, error) {
+		if path == "app/api/" {
+			return nil, denied
+		}
+		return listing(searchKeys)(ctx, mount, path)
+	}
+	c.read = func(_ context.Context, _, path string) (bao.Secret, error) {
+		if path == "top" {
+			return bao.Secret{}, denied
+		}
+		return searchData[path], nil
+	}
+	tm, f := findFrom(t, c, "PASS")
+	f.waitFor(t, "> app/db")
+	f.waitFor(t, "1 secret read")
+	f.waitFor(t, "2 paths not readable")
+	finish(t, tm, keyQ)
+}
+
+func TestSearchSkips404(t *testing.T) {
+	c := searchClient()
+	c.read = func(_ context.Context, _, path string) (bao.Secret, error) {
+		if path == "top" {
+			return bao.Secret{}, readError404
+		}
+		return searchData[path], nil
+	}
+	tm, f := findFrom(t, c, "PASS")
+	f.waitFor(t, "> app/db")
+	f.waitFor(t, "2 secrets read")
+	f.waitGone(t, "searching…")
+	if strings.Contains(f.current(), "not readable") {
+		t.Errorf("a 404 read counts as not readable:\n%s", f.current())
+	}
+	finish(t, tm, keyQ)
+}
+
+func TestSearchStartFolderDenied(t *testing.T) {
+	c := searchClient()
+	c.list = deniedList
+	tm, f := findFrom(t, c, "PASS")
+	f.waitFor(t, "cannot search secret/: permission denied")
+	f.waitFor(t, "┌ secrets ")
+	f.waitFor(t, "> ▸ secret/")
+	if len(c.readCalls()) != 0 {
+		t.Errorf("Read calls = %q, want none", c.readCalls())
+	}
+	finish(t, tm, keyQ)
+}
+
+func TestSearchEndsAtNewLogin(t *testing.T) {
+	e := &expiry{}
+	e.alive.Store(true)
+	c := searchClient()
+	c.lookup = e.lookup
+	// zz comes after top, so that the walk has a step left while the read of top waits.
+	keys := map[string][]string{"": {"app/", "top", "zz"}, "app/": {"api/", "db"}, "app/api/": {"keys"}}
+	c.list = listing(keys)
+	release := make(chan struct{})
+	c.read = gatedRead(c.read, "top", release)
+	tm, f := findFrom(t, c, "o")
+	f.waitFor(t, "app/db")
+	waitReads(t, c, 3)
+	tm.Send(keyJ)
+	f.waitFor(t, "> app/db")
+	tm.Send(enter)
+	f.waitFor(t, "> password")
+	tm.Send(keyE)
+	f.waitFor(t, "· edit")
+	tm.Send(enter)
+	f.waitFor(t, "edit password")
+	tm.Send(keyCtrlU)
+	typeText(tm, "VAL-NEW-1")
+	tm.Send(enter)
+	f.waitFor(t, "· edit · 1 staged")
+	expire(t, e, f)
+	loginNew(t, tm, f)
+	tm.Send(keyH)
+	tm.Send(keyY)
+	f.waitFor(t, "┌ secrets ")
+	close(release)
+	time.Sleep(100 * time.Millisecond)
+	if slices.Contains(c.readCalls(), "secret/zz") {
+		t.Error("the search went on after the new login")
+	}
+	finish(t, tm, keyQ)
+}

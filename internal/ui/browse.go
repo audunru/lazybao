@@ -516,8 +516,10 @@ func (b browse) relogin(gen int) (browse, tea.Cmd) {
 	// version action. The result of a version action that runs changes no view (it has the old
 	// gen), so the view does not wait for it.
 	b.sec.waiting, b.sec.ask, b.sec.hist, b.sec.vask, b.sec.acting = false, askNone, nil, nil, false
-	// The same for the question of d and a delete that runs.
+	// The same for the question of d and a delete that runs, and for the search of f: its next
+	// result has the old gen, so the walk would wait for ever.
 	b.del, b.deleting = nil, false
+	b.find, b.finding = nil, false
 	b.sec = b.sec.hideAll()
 	if b.sec.saving {
 		b.checkAfterSave = true
