@@ -53,6 +53,10 @@ type Client interface {
 	UndeleteVersion(ctx context.Context, mount, path string, version int) error
 	// DestroyVersion removes the data of version for good (<mount>/destroy/<path>).
 	DestroyVersion(ctx context.Context, mount, path string, version int) error
+	// DeletePath deletes the metadata and all versions of the secret (DELETE
+	// <mount>/metadata/<path>). It is the one write that names no version: it also deletes a
+	// version that was written after the caller's read, as OpenBao has no conditional form of it.
+	DeletePath(ctx context.Context, mount, path string) error
 }
 
 // Secret is a version of a KV v2 secret.
@@ -389,6 +393,13 @@ func (c *client) UndeleteVersion(ctx context.Context, mount, path string, versio
 
 func (c *client) DestroyVersion(ctx context.Context, mount, path string, version int) error {
 	return c.versionOp(ctx, "destroy the version", "destroy", mount, path, version)
+}
+
+func (c *client) DeletePath(ctx context.Context, mount, path string) error {
+	if _, err := c.api.Logical().DeleteWithContext(ctx, mount+"/metadata/"+path); err != nil {
+		return classify(ctx, c.api, "delete the secret", err)
+	}
+	return nil
 }
 
 // versionOp sends {"versions": [version]} to <mount>/<endpoint>/<path>.
