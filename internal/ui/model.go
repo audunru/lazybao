@@ -411,6 +411,12 @@ func (m model) bindings() []key.Binding {
 		return goToHelp
 	case m.browse.filtering:
 		return filterHelp
+	case m.browse.finding:
+		return findHelp
+	case m.browse.find != nil && all:
+		return searchFullHelp
+	case m.browse.find != nil:
+		return searchShortHelp
 	case all:
 		return m.withoutEdit(treeFullHelp)
 	}

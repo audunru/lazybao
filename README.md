@@ -104,6 +104,7 @@ than once. lazybao then shows only these mounts and does not list them.
 | `h`, `←` | close a mount or folder, or move to the parent |
 | `/` | filter the visible rows by name |
 | `g` | go to a path that you type. The input shows the folder of the cursor: `enter` goes there, `tab` puts it in the input. A folder loads its list again |
+| `f` | find the secrets under the folder of the cursor that have a key name that you type (see "Search by key name") |
 | `n` | make a new secret at a path that you type. The input works as for `g` |
 | `d` | delete the secret at the cursor with all its versions (see "Delete a whole secret") |
 | `esc` | cancel the input, or clear the filter |
@@ -123,7 +124,7 @@ show them.
 | `y` | copy the value at the cursor to the clipboard (OSC 52, see below) |
 | `v` | open the version history (see "Versions") |
 | `D`, `U`, `X` | delete, undelete or destroy the current version (see "Delete, undelete and destroy a version") |
-| `h`, `←`, `esc` | back to the tree. The values are hidden and dropped |
+| `h`, `←`, `esc` | back to the tree, or to the result list when the secret came from a search. The values are hidden and dropped |
 | `?` | show or hide all keys |
 | `q`, `ctrl+c` | quit |
 
@@ -279,6 +280,34 @@ read.
 The web UI also has this action on the secret page. lazybao has it only in the tree: in the secret
 view, `D`, `U` and `X` act on one version and `d` deletes a key in edit mode, so a fourth delete key
 there is easy to mix up.
+
+## Search by key name
+
+`f` in the tree asks for a key name, and `enter` searches the folder of the cursor and all folders
+under it. On a mount row, that is the whole mount. On a secret, it is the folder of the secret. A
+key name matches when it contains the text that you typed, in any case: `pass` finds `password` and
+`DB_PASSWORD`. lazybao never searches in values.
+
+The left panel lists the secrets that have a matching key, and it fills while the search runs. The
+right panel shows the number of secrets that were read, and the matching key names of the secret
+at the cursor. It never shows a value.
+
+| Key | Action |
+|---|---|
+| `j`/`k`, `↓`/`↑` | move the cursor |
+| `enter`, `l`, `→` | open the secret, with the cursor on its first matching key. `h` comes back to the list |
+| `h`, `←`, `esc` | stop the search and go back to the tree |
+
+KV v2 has no request that gives the key names without the values. So the search lists each folder
+and reads the current version of each secret under the folder, one request at a time. Each read is
+an entry in the audit log of OpenBao. A large folder takes time: `esc` stops the search. lazybao
+keeps only the key names that match, and drops each secret after its read.
+
+A secret whose current version is deleted or destroyed has no key names, so it is not found. A
+folder or a secret that the token cannot read is skipped and counted as "not readable". When the
+token cannot list the folder of the cursor, the search stops: use `g` to open a folder that it can
+list, and search there. The OpenBao web UI has no search across paths, so this function has no
+model there.
 
 ## Session summary and hints
 

@@ -14,7 +14,8 @@ Use GitHub private vulnerability reporting. Open the Security tab of this reposi
 ## What lazybao does not promise
 
 - Go cannot clear memory on demand. Secret values stay in memory until the garbage collector
-  frees them.
+  frees them. A search by key name reads each secret under a folder, so their values are in memory
+  for a moment too, although the search keeps only the key names.
 - The OpenBao client keeps the token as a string, so it cannot be cleared either.
 - A user who can read the process memory can read the secrets. This includes root, and any user
   that can attach a debugger.
