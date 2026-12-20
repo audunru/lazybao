@@ -17,7 +17,9 @@ check.
 - Every data write is a full write with `cas` set to the version that the user read (`cas=0` for a
   new path). A version action (delete, undelete, destroy) names the version that the user saw;
   never `DELETE <mount>/data/<path>`. Every write needs an explicit confirmation, default No.
-  Destroy needs the typed version number. Never use PATCH. Never merge changes automatically.
+  Destroy needs the typed version number. Deleting a whole path (`DELETE <mount>/metadata/<path>`)
+  is the one write without a version: it needs the typed full path. Never use PATCH. Never merge
+  changes automatically.
 - `--read-only` blocks all writes.
 - A release must be verifiable as built from this repo.
 
