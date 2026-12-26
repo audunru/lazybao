@@ -1,7 +1,7 @@
 # OpenBao in dev mode for the integration tests. Run them with `make integration`.
 services:
   openbao:
-    image: openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
+    image: openbao/openbao:2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908
     environment:
       # Fixed dev root token; the same value is seed.RootToken. Not a real secret.
       BAO_DEV_ROOT_TOKEN_ID: lazybao-it-root-795987686fbc
